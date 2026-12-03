@@ -1,0 +1,21 @@
+{
+  "name": "latentis",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Latentis — browser-based PLS-SEM / SEM workbench. All computation runs locally in the browser.",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w @latentis/web",
+    "build": "npm run build -w @latentis/web",
+    "preview": "npm run preview -w @latentis/web",
+    "test": "npm run test -w @latentis/engine",
+    "test:golden": "npm run test:golden -w @latentis/engine",
+    "typecheck": "npm run typecheck -w @latentis/engine && npm run typecheck -w @latentis/web"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

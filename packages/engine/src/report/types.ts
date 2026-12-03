@@ -1,0 +1,107 @@
+/**
+ * Report data structures shared by the engine, the UI and the exporters.
+ */
+
+export type Cell = number | string | null;
+
+/** Colour-threshold rules (Hair et al.). */
+export type ThresholdRule =
+  | 'loading' // >= 0.70
+  | 'reliability' // >= 0.70 (alpha, rho_A, rho_C)
+  | 'ave' // >= 0.50
+  | 'htmt' // < 0.90
+  | 'vif' // < 5
+  | 'f2' // 0.02 / 0.15 / 0.35
+  | 'pvalue' // < alpha
+  | 'srmr' // < 0.08
+  | 'none';
+
+export interface MatrixSpec {
+  /** Separator for the list label, e.g. " -> ", " <- ", " <-> ". */
+  sep: string;
+  /** Column title of the list form. */
+  valueTitle: string;
+  /** Only lower-triangle cells are meaningful (HTMT, Fornell–Larcker off-diagonal). */
+  lowerOnly?: boolean;
+}
+
+export interface ResultTable {
+  id: string;
+  title: string;
+  rows: string[];
+  cols: string[];
+  data: Cell[][];
+  /** Present when the table is a matrix that can be toggled to a list. */
+  matrix?: MatrixSpec;
+  /** One rule for the whole table or one per column. */
+  threshold?: ThresholdRule | ThresholdRule[];
+  /** Columns holding integers (no decimals). */
+  integerCols?: number[];
+  /** Row header label (top-left cell). */
+  corner?: string;
+  note?: string;
+}
+
+export interface NavNode {
+  label: string;
+  /** Table shown when the node is selected. */
+  tableId?: string;
+  /** Special views. */
+  view?: 'diagram' | 'histograms';
+  children?: NavNode[];
+}
+
+export interface Histogram {
+  label: string;
+  group: string;
+  original: number;
+  min: number;
+  max: number;
+  counts: number[];
+}
+
+export interface DiagramOverlay {
+  /** Construct name -> values (r2, r2adj, ave, alpha, rhoA, rhoC). */
+  constructs: Record<string, Record<string, number>>;
+  /** "A -> B" -> values (coef, t, p, f2). */
+  paths: Record<string, Record<string, number>>;
+  /** "construct|indicator" -> values (loading, weight, tLoading, pLoading, tWeight, pWeight). */
+  outer: Record<string, Record<string, number>>;
+}
+
+export interface ReportData {
+  procedure: 'pls' | 'bootstrap';
+  title: string;
+  createdAt: string;
+  nav: NavNode[];
+  tables: Record<string, ResultTable>;
+  overlay: DiagramOverlay;
+  histograms?: Histogram[];
+  log: string[];
+  warnings: string[];
+  /** Significance level used for colouring p-values. */
+  alpha?: number;
+}
+
+/** Convert a matrix table to its list form. */
+export function matrixToList(t: ResultTable): ResultTable {
+  if (!t.matrix) return t;
+  const rows: string[] = [];
+  const data: Cell[][] = [];
+  for (let i = 0; i < t.rows.length; i++)
+    for (let j = 0; j < t.cols.length; j++) {
+      if (t.matrix.lowerOnly && j >= i) continue;
+      const v = t.data[i][j];
+      if (v === null || v === undefined || (typeof v === 'number' && Number.isNaN(v))) continue;
+      rows.push(`${t.rows[i]}${t.matrix.sep}${t.cols[j]}`);
+      data.push([v]);
+    }
+  return {
+    id: `${t.id}:list`,
+    title: t.title,
+    rows,
+    cols: [t.matrix.valueTitle],
+    data,
+    threshold: Array.isArray(t.threshold) ? undefined : t.threshold,
+  };
+}
