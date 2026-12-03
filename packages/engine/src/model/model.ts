@@ -5,11 +5,35 @@
 /** Mode A = reflective (construct -> indicators), Mode B = formative (indicators -> construct). */
 export type MeasurementMode = 'A' | 'B';
 
+/**
+ * standard    – construct measured by dataset indicators;
+ * interaction – moderating effect term built from 2–3 constructs (factors);
+ * quadratic   – quadratic effect term of one construct;
+ * hoc         – higher-order construct whose factors are its lower-order constructs.
+ */
+export type ConstructKind = 'standard' | 'interaction' | 'quadratic' | 'hoc';
+export type InteractionMethod = 'twoStage' | 'productIndicator' | 'orthogonalizing';
+/** Metric of the two-stage product term in the structural model. */
+export type TermMetric = 'unstandardized' | 'standardized';
+/** Indicator treatment before forming product indicators. */
+export type IndicatorTreatment = 'standardized' | 'meanCentered' | 'unstandardized';
+export type HocApproach = 'repeatedIndicators' | 'extendedRepeatedIndicators' | 'embeddedTwoStage' | 'disjointTwoStage';
+
 export interface ConstructSpec {
   name: string;
   mode: MeasurementMode;
   indicators: string[];
+  kind?: ConstructKind;
+  /** interaction / quadratic: constituent constructs; hoc: lower-order constructs. */
+  factors?: string[];
+  method?: InteractionMethod;
+  termMetric?: TermMetric;
+  indicatorTreatment?: IndicatorTreatment;
+  hocApproach?: HocApproach;
 }
+
+export const kindOf = (c: ConstructSpec): ConstructKind => c.kind ?? 'standard';
+export const isTerm = (c: ConstructSpec): boolean => c.kind === 'interaction' || c.kind === 'quadratic';
 
 export interface PathSpec {
   from: string;
@@ -42,53 +66,107 @@ export interface ModelCheckContext {
 /** Validate a model before estimation. Errors block the calculation. */
 export function checkModel(model: ModelSpec, ctx: ModelCheckContext = {}): ModelIssue[] {
   const issues: ModelIssue[] = [];
+  const err = (code: string, message: string, element?: string) => issues.push({ level: 'error', code, message, element });
+  const warn = (code: string, message: string, element?: string) => issues.push({ level: 'warning', code, message, element });
   const names = model.constructs.map((c) => c.name);
+  const byName = new Map(model.constructs.map((c) => [c.name, c]));
   if (model.constructs.length === 0) {
-    issues.push({ level: 'error', code: 'empty', message: 'The model contains no constructs.' });
+    err('empty', 'The model contains no constructs.');
     return issues;
   }
   const dup = names.filter((n, i) => names.indexOf(n) !== i);
-  for (const d of new Set(dup)) issues.push({ level: 'error', code: 'duplicate-name', message: `Construct name "${d}" is used more than once.`, element: d });
-  for (const c of model.constructs) {
-    if (!c.name.trim()) issues.push({ level: 'error', code: 'no-name', message: 'A construct has an empty name.' });
-    if (c.indicators.length === 0)
-      issues.push({ level: 'error', code: 'no-indicators', message: `Construct "${c.name}" has no indicators. Drag indicators from the indicator list onto it.`, element: c.name });
-    const dupInd = c.indicators.filter((x, i) => c.indicators.indexOf(x) !== i);
-    for (const d of new Set(dupInd))
-      issues.push({ level: 'error', code: 'duplicate-indicator', message: `Indicator "${d}" is assigned twice to construct "${c.name}".`, element: c.name });
-    if (ctx.datasetColumns) {
-      for (const ind of c.indicators)
-        if (!ctx.datasetColumns.includes(ind))
-          issues.push({ level: 'error', code: 'unknown-indicator', message: `Indicator "${ind}" of construct "${c.name}" is not in the dataset.`, element: c.name });
+  for (const d of new Set(dup)) err('duplicate-name', `Construct name "${d}" is used more than once.`, d);
+
+  const hocs = model.constructs.filter((c) => kindOf(c) === 'hoc');
+  const locOf = new Map<string, string>();
+  for (const h of hocs)
+    for (const l of h.factors ?? []) {
+      if (locOf.has(l) && locOf.get(l) !== h.name) err('loc-shared', `Construct "${l}" is a lower-order construct of both "${locOf.get(l)}" and "${h.name}".`, l);
+      locOf.set(l, h.name);
     }
-    if (c.mode === 'B' && c.indicators.length === 1)
-      issues.push({ level: 'info', code: 'single-formative', message: `Construct "${c.name}" is formative with a single indicator; it is treated like a single-item construct.`, element: c.name });
+  const twoStageHoc = (n: string) => {
+    const c = byName.get(n);
+    return !!c && kindOf(c) === 'hoc' && (c.hocApproach === 'embeddedTwoStage' || c.hocApproach === 'disjointTwoStage');
+  };
+
+  for (const c of model.constructs) {
+    if (!c.name.trim()) err('no-name', 'A construct has an empty name.');
+    const kind = kindOf(c);
+    if (kind === 'standard') {
+      if (c.indicators.length === 0) err('no-indicators', `Construct "${c.name}" has no indicators. Drag indicators from the indicator list onto it.`, c.name);
+      const dupInd = c.indicators.filter((x, i) => c.indicators.indexOf(x) !== i);
+      for (const d of new Set(dupInd)) err('duplicate-indicator', `Indicator "${d}" is assigned twice to construct "${c.name}".`, c.name);
+      if (ctx.datasetColumns)
+        for (const ind of c.indicators)
+          if (!ctx.datasetColumns.includes(ind)) err('unknown-indicator', `Indicator "${ind}" of construct "${c.name}" is not in the dataset.`, c.name);
+      if (c.mode === 'B' && c.indicators.length === 1)
+        issues.push({ level: 'info', code: 'single-formative', message: `Construct "${c.name}" is formative with a single indicator; it is treated like a single-item construct.`, element: c.name });
+      continue;
+    }
+    const factors = c.factors ?? [];
+    if (new Set(factors).size !== factors.length) err('duplicate-factor', `"${c.name}" uses the same construct twice.`, c.name);
+    for (const f of factors) {
+      const fc = byName.get(f);
+      if (!fc) err('unknown-factor', `"${c.name}" refers to the unknown construct "${f}".`, c.name);
+      else if (isTerm(fc)) err('term-factor', `"${c.name}" cannot be built from the effect term "${f}".`, c.name);
+      else if (kind === 'hoc' && kindOf(fc) === 'hoc') err('third-order', `"${c.name}": higher-order constructs of higher-order constructs are not supported.`, c.name);
+    }
+    if (kind === 'hoc') {
+      if (factors.length < 2) err('hoc-locs', `Higher-order construct "${c.name}" needs at least two lower-order constructs.`, c.name);
+      for (const l of factors)
+        if (model.paths.some((p) => p.from === l || p.to === l))
+          err('loc-paths', `Lower-order construct "${l}" of "${c.name}" must not have structural paths; connect the higher-order construct "${c.name}" instead.`, l);
+      const hasPaths = model.paths.some((p) => p.from === c.name || p.to === c.name);
+      if (!hasPaths && twoStageHoc(c.name))
+        err('unconnected', `Higher-order construct "${c.name}" must be connected to other constructs for the two-stage approach.`, c.name);
+      if (c.hocApproach === 'extendedRepeatedIndicators' && !model.paths.some((p) => p.to === c.name))
+        issues.push({ level: 'info', code: 'eri-no-antecedent', message: `"${c.name}" has no antecedent constructs; the extended repeated indicators approach equals the repeated indicators approach.`, element: c.name });
+      continue;
+    }
+    // interaction / quadratic term
+    if (kind === 'interaction' && (factors.length < 2 || factors.length > 3)) err('term-factors', `Interaction term "${c.name}" needs two or three constructs.`, c.name);
+    if (kind === 'quadratic' && factors.length !== 1) err('term-factors', `Quadratic term "${c.name}" needs exactly one construct.`, c.name);
+    if (model.paths.some((p) => p.to === c.name)) err('term-incoming', `Effect term "${c.name}" cannot have incoming paths.`, c.name);
+    const targets = model.paths.filter((p) => p.from === c.name).map((p) => p.to);
+    for (const t of targets)
+      for (const f of factors)
+        if (!model.paths.some((p) => p.from === f && p.to === t))
+          warn('missing-main-effect', `"${c.name}" -> "${t}": the main effect "${f}" -> "${t}" is not in the model.`, c.name);
+    if ((c.method === 'productIndicator' || c.method === 'orthogonalizing') && factors.some(twoStageHoc))
+      err('term-hoc', `"${c.name}": the product indicator and orthogonalizing approaches need indicators; use the two-stage approach with a two-stage higher-order construct.`, c.name);
+    for (const f of factors)
+      if (locOf.has(f) && twoStageHoc(locOf.get(f)!))
+        err('term-loc', `"${c.name}" uses "${f}", a lower-order construct of a two-stage higher-order construct.`, c.name);
   }
+
   const connected = new Set<string>();
   const seen = new Set<string>();
   for (const p of model.paths) {
     if (!names.includes(p.from) || !names.includes(p.to)) {
-      issues.push({ level: 'error', code: 'dangling-path', message: `Path ${p.from} -> ${p.to} refers to an unknown construct.` });
+      err('dangling-path', `Path ${p.from} -> ${p.to} refers to an unknown construct.`);
       continue;
     }
-    if (p.from === p.to) issues.push({ level: 'error', code: 'self-loop', message: `Construct "${p.from}" has a path to itself.`, element: p.from });
+    if (p.from === p.to) err('self-loop', `Construct "${p.from}" has a path to itself.`, p.from);
     const key = `${p.from}\u0000${p.to}`;
-    if (seen.has(key)) issues.push({ level: 'warning', code: 'duplicate-path', message: `Path ${p.from} -> ${p.to} is defined twice.` });
+    if (seen.has(key)) warn('duplicate-path', `Path ${p.from} -> ${p.to} is defined twice.`);
     seen.add(key);
-    if (seen.has(`${p.to}\u0000${p.from}`)) issues.push({ level: 'error', code: 'reciprocal', message: `Constructs "${p.from}" and "${p.to}" have reciprocal paths; only recursive models are supported.` });
+    if (seen.has(`${p.to}\u0000${p.from}`)) err('reciprocal', `Constructs "${p.from}" and "${p.to}" have reciprocal paths; only recursive models are supported.`);
     connected.add(p.from);
     connected.add(p.to);
   }
+  for (const h of hocs) {
+    if ((h.factors ?? []).length) connected.add(h.name);
+    for (const l of h.factors ?? []) connected.add(l);
+  }
   if (model.constructs.length > 1) {
     for (const c of model.constructs)
-      if (!connected.has(c.name))
-        issues.push({ level: 'error', code: 'unconnected', message: `Construct "${c.name}" is not connected to any other construct.`, element: c.name });
+      if (!connected.has(c.name)) err('unconnected', `Construct "${c.name}" is not connected to any other construct.`, c.name);
   } else {
-    issues.push({ level: 'error', code: 'single-construct', message: 'The model needs at least two connected constructs.' });
+    err('single-construct', 'The model needs at least two connected constructs.');
   }
-  if (hasCycle(model)) issues.push({ level: 'error', code: 'cycle', message: 'The structural model contains a cycle; PLS-SEM requires a recursive model.' });
+  if (hasCycle(model)) err('cycle', 'The structural model contains a cycle; PLS-SEM requires a recursive model.');
   if (ctx.missingByColumn) {
-    const used = new Set(model.constructs.flatMap((c) => c.indicators));
+    const used = new Set(model.constructs.filter((c) => kindOf(c) === 'standard').flatMap((c) => c.indicators));
     const withMissing = [...used].filter((u) => (ctx.missingByColumn?.[u] ?? 0) > 0);
     if (withMissing.length)
       issues.push({
@@ -99,9 +177,8 @@ export function checkModel(model: ModelSpec, ctx: ModelCheckContext = {}): Model
   }
   if (ctx.n !== undefined) {
     const maxPred = Math.max(0, ...model.constructs.map((c) => model.paths.filter((p) => p.to === c.name).length));
-    if (ctx.n < 3) issues.push({ level: 'error', code: 'too-few-cases', message: 'The dataset has fewer than 3 observations.' });
-    else if (ctx.n <= maxPred + 1)
-      issues.push({ level: 'error', code: 'too-few-cases', message: `The dataset has too few observations (${ctx.n}) for the number of predictors.` });
+    if (ctx.n < 3) err('too-few-cases', 'The dataset has fewer than 3 observations.');
+    else if (ctx.n <= maxPred + 1) err('too-few-cases', `The dataset has too few observations (${ctx.n}) for the number of predictors.`);
   }
   return issues;
 }

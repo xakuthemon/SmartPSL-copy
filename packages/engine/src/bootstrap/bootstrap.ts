@@ -4,15 +4,19 @@
  * (xoshiro256** seeded through splitmix64), so results do not depend on how subsamples are
  * distributed across workers.
  */
-import { completeMoments, pairwiseMoments, type MissingTreatment } from '../data/prepare';
+import { completeMoments, pairwiseMoments, standardize } from '../data/prepare';
 import { symPower, type Mat } from '../linalg';
-import { modelIndicators, type ModelSpec } from '../model/model';
+import { isSimplePlan, type EstimationPlan } from '../model/compile';
+import { modelIndicators } from '../model/model';
 import { buildCoreModel, plsCore, type CoreModel, type PlsAlgorithmSettings } from '../pls/core';
-import { estimateFromCorrelation, type PlsEstimates, type PlsRun } from '../pls/estimate';
+import { consistentCorrection } from '../pls/consistent';
+import { estimateFromCorrelation, type PlsEstimates } from '../pls/estimate';
+import { compositeScores, rawDataOf, runPipeline, type PlsRun, type RawData } from '../pls/pipeline';
 import { fitIndices, impliedIndicatorCorrelation } from '../pls/quality';
 import { impliedConstructCorrelations, structuralModel } from '../pls/structural';
 import { hasIndirect, outerPairs, pathLabel, reachability } from '../report/plsReport';
 import { Xoshiro256, streamSeed } from '../stats/rng';
+import { buildCopulaParamPlan, type CopulaAnalysis } from '../copula/copula';
 
 export type CiMethod = 'percentile' | 'studentized' | 'bca';
 export type TestType = 'twoTailed' | 'oneTailed';
@@ -59,16 +63,22 @@ export type ParamGroup =
   | 'ave'
   | 'htmt'
   | 'htmt2'
-  | 'lvCorr';
+  | 'lvCorr'
+  | 'copula';
 
 export interface ParamDef {
   group: ParamGroup;
   label: string;
 }
 
+/** Extra inputs for statistics that need construct scores of the (re)sample. */
+export interface ExtractAux {
+  scores: () => Float64Array[];
+}
+
 export interface ParamPlan {
   defs: ParamDef[];
-  extract: (est: PlsEstimates, out: Float64Array, offset: number) => void;
+  extract: (est: PlsEstimates, out: Float64Array, offset: number, aux?: ExtractAux) => void;
 }
 
 /** Deterministic parameter layout (depends only on model structure and amount). */
@@ -93,7 +103,7 @@ export function buildParamPlan(core: CoreModel, amount: ResultsAmount): ParamPla
   for (const k of rows)
     for (let j = 0; j < J; j++) {
       const t = core.blocks[j].indexOf(k);
-      if (t >= 0) push('loadings', `${core.indicatorNames[k]} <- ${names[j]}`, (e) => e.pls.SW[k][j]);
+      if (t >= 0) push('loadings', `${core.indicatorNames[k]} <- ${names[j]}`, (e) => e.lv.SW[k][j]);
     }
   for (const k of rows)
     for (let j = 0; j < J; j++) {
@@ -123,7 +133,7 @@ export function buildParamPlan(core: CoreModel, amount: ResultsAmount): ParamPla
         const j = reflAll[b];
         push('htmt2', `${names[i]} <-> ${names[j]}`, (e) => (e.htmt2 ? e.htmt2[i][j] : NaN));
       }
-    for (let i = 0; i < J; i++) for (let j = 0; j < i; j++) push('lvCorr', `${names[i]} <-> ${names[j]}`, (e) => e.pls.C[i][j]);
+    for (let i = 0; i < J; i++) for (let j = 0; j < i; j++) push('lvCorr', `${names[i]} <-> ${names[j]}`, (e) => e.lv.C[i][j]);
   }
   return {
     defs,
@@ -156,18 +166,22 @@ function uniqueRows(core: CoreModel): number[] {
 
 export const FIT_LABELS = ['SRMR', 'd_ULS', 'd_G'] as const;
 
+/** Analyses other than the standard PLS-SEM results. */
+export type BootstrapAnalysis = CopulaAnalysis;
+
 /** Everything a worker needs to run subsamples (structured-clone friendly). */
 export interface BootstrapJob {
-  columns: Float64Array[];
-  treatment: MissingTreatment;
+  plan: EstimationPlan;
+  raw: RawData;
   n: number;
-  model: ModelSpec;
   plsSettings: PlsAlgorithmSettings;
+  consistent: boolean;
   amount: ResultsAmount;
   seed: number;
   /** Bollen–Stine transformed standardized data for the saturated / estimated model. */
   bollenStine: { saturated: Float64Array[]; estimated: Float64Array[] } | null;
   studentizedInner: number;
+  analysis?: BootstrapAnalysis;
 }
 
 export interface BootstrapContext {
@@ -175,12 +189,14 @@ export interface BootstrapContext {
   core: CoreModel;
   plan: ParamPlan;
   P: number;
+  simple: boolean;
 }
 
 export function createBootstrapContext(job: BootstrapJob): BootstrapContext {
-  const core = buildCoreModel(job.model, modelIndicators(job.model));
-  const plan = buildParamPlan(core, job.amount);
-  return { job, core, plan, P: plan.defs.length };
+  const finalModel = job.plan.stages[job.plan.stages.length - 1].model;
+  const core = buildCoreModel(finalModel, modelIndicators(finalModel));
+  const plan = job.analysis?.kind === 'copula' ? buildCopulaParamPlan(core, job.analysis) : buildParamPlan(core, job.amount);
+  return { job, core, plan, P: plan.defs.length, simple: isSimplePlan(job.plan) };
 }
 
 export function drawIndices(seed: number, b: number, n: number, out: Int32Array): void {
@@ -188,21 +204,41 @@ export function drawIndices(seed: number, b: number, n: number, out: Int32Array)
   for (let i = 0; i < n; i++) out[i] = rng.nextInt(n);
 }
 
-function estimateRows(ctx: BootstrapContext, columns: Float64Array[], rows: ArrayLike<number>): PlsEstimates {
-  const m = ctx.job.treatment === 'pairwise' ? pairwiseMoments(columns, rows) : completeMoments(columns, rows);
-  for (let k = 0; k < m.sds.length; k++) if (!(m.sds[k] > 0)) throw new Error('zero variance');
-  return estimateFromCorrelation(m.S, rows.length, ctx.core, ctx.job.plsSettings, { htmt2: ctx.job.amount === 'complete' });
+/** Estimate the model on the given rows; scores are computed on demand. */
+function estimateRows(ctx: BootstrapContext, rows: ArrayLike<number>): { est: PlsEstimates; aux: ExtractAux } {
+  const { job } = ctx;
+  const n = rows.length;
+  const htmt2 = job.amount === 'complete';
+  if (ctx.simple) {
+    const m = job.raw.treatment === 'pairwise' ? pairwiseMoments(job.raw.columns, rows) : completeMoments(job.raw.columns, rows);
+    for (let k = 0; k < m.sds.length; k++) if (!(m.sds[k] > 0)) throw new Error('zero variance');
+    const est = estimateFromCorrelation(m.S, n, ctx.core, job.plsSettings, { htmt2, consistent: job.consistent });
+    let cache: Float64Array[] | null = null;
+    const scores = () => (cache ??= compositeScores(ctx.core, est.pls.weights, standardize(job.raw.scoreColumns, m.means, m.sds, rows), n));
+    return { est, aux: { scores } };
+  }
+  const needScores = job.analysis !== undefined;
+  const r = runPipeline(job.plan, job.raw, rows, { settings: job.plsSettings, consistent: job.consistent, finalOptions: { htmt2 }, finalScores: needScores });
+  const est = r.final.estimates;
+  return { est, aux: { scores: () => r.final.scores ?? [] } };
 }
 
 function fitOfRows(ctx: BootstrapContext, columns: Float64Array[], rows: ArrayLike<number>, kind: 'saturated' | 'estimated', out: Float64Array, offset: number): void {
   const m = completeMoments(columns, rows);
   const pls = plsCore(m.S, ctx.core, ctx.job.plsSettings);
-  let constructCorr = pls.C;
-  if (kind === 'estimated') {
-    const st = structuralModel(pls.C, ctx.core, rows.length);
-    constructCorr = impliedConstructCorrelations(pls.C, st.B, st.r2, ctx.core);
+  let C = pls.C;
+  let SW = pls.SW;
+  if (ctx.job.consistent) {
+    const cc = consistentCorrection(m.S, pls, ctx.core);
+    C = cc.C;
+    SW = cc.SW;
   }
-  const implied = impliedIndicatorCorrelation(m.S, pls.SW, constructCorr, ctx.core);
+  let constructCorr = C;
+  if (kind === 'estimated') {
+    const st = structuralModel(C, ctx.core, rows.length);
+    constructCorr = impliedConstructCorrelations(C, st.B, st.r2, ctx.core);
+  }
+  const implied = impliedIndicatorCorrelation(m.S, SW, constructCorr, ctx.core);
   const f = fitIndices(m.S, implied, rows.length);
   out[offset] = f.srmr;
   out[offset + 1] = f.dUls;
@@ -235,8 +271,8 @@ export function runSubsamples(ctx: BootstrapContext, start: number, count: numbe
     const b = start + c;
     drawIndices(job.seed, b, n, idx);
     try {
-      const est = estimateRows(ctx, job.columns, idx);
-      ctx.plan.extract(est, values, c * P);
+      const { est, aux } = estimateRows(ctx, idx);
+      ctx.plan.extract(est, values, c * P, aux);
     } catch {
       failed++;
     }
@@ -260,8 +296,8 @@ export function runSubsamples(ctx: BootstrapContext, start: number, count: numbe
         drawIndices(job.seed + 0x5bd1e995, b * B2 + r, n, inner);
         for (let i = 0; i < n; i++) rows[i] = idx[inner[i]];
         try {
-          const est = estimateRows(ctx, job.columns, rows);
-          ctx.plan.extract(est, tmp, 0);
+          const { est, aux } = estimateRows(ctx, rows);
+          ctx.plan.extract(est, tmp, 0, aux);
           for (let q = 0; q < P; q++)
             if (Number.isFinite(tmp[q])) {
               s1[q] += tmp[q];
@@ -294,8 +330,8 @@ export function runJackknife(ctx: BootstrapContext, start: number, count: number
     let t = 0;
     for (let i = 0; i < n; i++) if (i !== leave) rows[t++] = i;
     try {
-      const est = estimateRows(ctx, job.columns, rows);
-      ctx.plan.extract(est, out, c * P);
+      const { est, aux } = estimateRows(ctx, rows);
+      ctx.plan.extract(est, out, c * P, aux);
     } catch {
       /* NaN */
     }
@@ -304,9 +340,9 @@ export function runJackknife(ctx: BootstrapContext, start: number, count: number
 }
 
 /** Build the job (incl. Bollen–Stine transformed data) from an original PLS run. */
-export function createBootstrapJob(run: PlsRun, settings: BootstrapSettings, seed: number): BootstrapJob {
+export function createBootstrapJob(run: PlsRun, settings: BootstrapSettings, seed: number, analysis?: BootstrapAnalysis): BootstrapJob {
   let bollenStine: BootstrapJob['bollenStine'] = null;
-  if (run.estimates.fit && run.prepared.treatment !== 'pairwise') {
+  if (run.estimates.fit && run.prepared.treatment !== 'pairwise' && isSimplePlan(run.plan) && !analysis) {
     const S = run.estimates.S;
     const Sm = symPower(S, -0.5);
     const tr = (Sigma: Mat) => {
@@ -316,15 +352,16 @@ export function createBootstrapJob(run: PlsRun, settings: BootstrapSettings, see
     bollenStine = { saturated: tr(run.estimates.fit.impliedSaturated), estimated: tr(run.estimates.fit.impliedEstimated) };
   }
   return {
-    columns: run.prepared.columns,
-    treatment: run.prepared.treatment,
+    plan: run.plan,
+    raw: rawDataOf(run.prepared),
     n: run.prepared.n,
-    model: run.model,
     plsSettings: run.settings,
+    consistent: run.consistent,
     amount: settings.amount,
     seed,
     bollenStine,
     studentizedInner: settings.ciMethod === 'studentized' ? settings.studentizedInner : 0,
+    analysis,
   };
 }
 
@@ -348,10 +385,10 @@ function transformColumns(cols: Float64Array[], A: Mat): Float64Array[] {
   });
 }
 
-/** Original-sample parameter vector in plan order. */
-export function originalParameters(ctx: BootstrapContext, est: PlsEstimates): Float64Array {
+/** Original-sample parameter vector (the run's estimates and scores). */
+export function originalParameters(ctx: BootstrapContext, run: PlsRun): Float64Array {
   const out = new Float64Array(ctx.P);
-  ctx.plan.extract(est, out, 0);
+  ctx.plan.extract(run.estimates, out, 0, { scores: () => run.scores });
   return out;
 }
 
@@ -369,12 +406,11 @@ export interface BootstrapRaw {
 }
 
 /** Single-threaded driver (tests, Node). The web app runs the same chunks in a worker pool. */
-export function runBootstrapSync(run: PlsRun, settings: BootstrapSettings, onProgress?: (done: number, total: number) => void): BootstrapRaw {
+export function runBootstrapSync(run: PlsRun, settings: BootstrapSettings, onProgress?: (done: number, total: number) => void, analysis?: BootstrapAnalysis): BootstrapRaw {
   const seed = settings.seed;
-  const job = createBootstrapJob(run, settings, seed);
+  const job = createBootstrapJob(run, settings, seed, analysis);
   const ctx = createBootstrapContext(job);
-  const est0 = estimateFromCorrelation(run.estimates.S, run.prepared.n, ctx.core, run.settings, { htmt2: settings.amount === 'complete' });
-  const original = originalParameters(ctx, est0);
+  const original = originalParameters(ctx, run);
   const res = runSubsamples(ctx, 0, settings.subsamples, original, (d) => onProgress?.(d, settings.subsamples));
   const jackknife = settings.ciMethod === 'bca' ? runJackknife(ctx, 0, job.n) : null;
   const f = run.estimates.fit;

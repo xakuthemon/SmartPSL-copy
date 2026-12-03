@@ -3,7 +3,6 @@ import {
   buildPlsReport,
   createBootstrapContext,
   createBootstrapJob,
-  estimateFromCorrelation,
   originalParameters,
   randomSeed,
   runPlsAlgorithm,
@@ -72,8 +71,7 @@ export async function calculateBootstrap(modelId: string, settings: CalcSettings
   if (bs.seedMode === 'random') bs.seed = randomSeed();
   const job = createBootstrapJob(run, bs, bs.seed);
   const ctx = createBootstrapContext(job);
-  const est0 = estimateFromCorrelation(run.estimates.S, run.prepared.n, ctx.core, run.settings, { htmt2: bs.amount === 'complete' });
-  const original = originalParameters(ctx, est0);
+  const original = originalParameters(ctx, run);
   const workers = bs.parallel ? Math.max(1, Math.min(16, navigator.hardwareConcurrency || 4)) : 1;
   const res = await runBootstrapPool(job, bs.subsamples, ctx.P, original, { workers, jackknife: bs.ciMethod === 'bca', onProgress, signal });
   onProgress(1, 1, 'Building report');

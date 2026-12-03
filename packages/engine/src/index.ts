@@ -14,3 +14,7 @@ export * from './report/plsReport';
 export * from './bootstrap/bootstrap';
 export * from './bootstrap/summary';
 export * from './bootstrap/bootstrapReport';
+export * from './pls/consistent';
+export * from './pls/pipeline';
+export * from './model/compile';
+export * from './copula/copula';

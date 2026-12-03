@@ -7,3 +7,4 @@ coverage/
 golden/**/comparison.*
 !golden/README.md
 packages/engine/reference-comparison.csv
+__pycache__/

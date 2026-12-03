@@ -20,6 +20,11 @@ export interface PlsAlgorithmSettings {
   /** Initial outer weights, key `${construct}|${indicator}`; missing keys = +1. */
   initialWeights?: Record<string, number>;
   resultsMetric: ResultsMetric;
+  /**
+   * Inner weighting with all constructs connected ("connect all constructs" initial calculation
+   * of PLSc). Pairs without a path get correlation (centroid: sign) inner weights.
+   */
+  connectAll?: boolean;
 }
 
 export const DEFAULT_PLS_SETTINGS: PlsAlgorithmSettings = {
@@ -145,14 +150,16 @@ export function computeC(SW: Mat, blocks: number[][], weights: number[][]): Mat 
 }
 
 /** Inner weights E[i][j]: weight of construct i in the inner proxy of construct j. */
-export function innerWeights(C: Mat, core: CoreModel, scheme: WeightingScheme): Mat {
+export function innerWeights(C: Mat, core: CoreModel, scheme: WeightingScheme, connectAll = false): Mat {
   const J = core.J;
   const E: Mat = Array.from({ length: J }, () => new Array(J).fill(0));
   for (let j = 0; j < J; j++) {
     const P = core.pred[j];
     const Su = core.succ[j];
+    if (connectAll)
+      for (let i = 0; i < J; i++) if (i !== j && !P.includes(i) && !Su.includes(i)) E[i][j] = scheme === 'centroid' ? Math.sign(C[i][j]) : C[i][j];
     if (P.length === 0 && Su.length === 0) {
-      E[j][j] = 1;
+      if (!connectAll || J === 1) E[j][j] = 1;
       continue;
     }
     if (scheme === 'path') {
@@ -203,7 +210,7 @@ export function plsCore(S: Mat, core: CoreModel, settings: PlsAlgorithmSettings,
     for (let it = 1; it <= settings.maxIterations; it++) {
       const SW = computeSW(S, core.blocks, w);
       const C = computeC(SW, core.blocks, w);
-      const E = innerWeights(C, core, settings.weightingScheme);
+      const E = innerWeights(C, core, settings.weightingScheme, settings.connectAll ?? false);
       const next = core.blocks.map((b, j) => {
         // cov(x_k, Z_j) for k in block j (Z_j = sum_i E[i][j] Y_i; scaling irrelevant)
         const v = b.map((k) => {

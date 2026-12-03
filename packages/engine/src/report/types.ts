@@ -47,7 +47,7 @@ export interface NavNode {
   /** Table shown when the node is selected. */
   tableId?: string;
   /** Special views. */
-  view?: 'diagram' | 'histograms';
+  view?: 'diagram' | 'histograms' | 'simpleSlopes' | 'ipmaMap';
   children?: NavNode[];
 }
 
@@ -69,8 +69,36 @@ export interface DiagramOverlay {
   outer: Record<string, Record<string, number>>;
 }
 
+export type ProcedureId = 'pls' | 'plsc' | 'bootstrap' | 'cbootstrap' | 'copula' | 'ipma' | 'sampleSize';
+
+/** Simple slope analysis of a two-way interaction (Y on X at moderator M = -1 SD, mean, +1 SD). */
+export interface SimpleSlope {
+  term: string;
+  target: string;
+  predictor: string;
+  moderator: string;
+  /** Coefficients of X, M and X·M (product of standardized scores) and the intercept. */
+  bX: number;
+  bM: number;
+  bXM: number;
+  intercept: number;
+}
+
+/** IPMA map points (importance = total effect, performance = mean 0–100 score). */
+export interface IpmaPoint {
+  label: string;
+  importance: number;
+  performance: number;
+}
+
+export interface IpmaMap {
+  target: string;
+  constructs: IpmaPoint[];
+  indicators: IpmaPoint[];
+}
+
 export interface ReportData {
-  procedure: 'pls' | 'bootstrap';
+  procedure: ProcedureId;
   title: string;
   createdAt: string;
   nav: NavNode[];
@@ -81,6 +109,8 @@ export interface ReportData {
   warnings: string[];
   /** Significance level used for colouring p-values. */
   alpha?: number;
+  slopes?: SimpleSlope[];
+  ipma?: IpmaMap;
 }
 
 /** Convert a matrix table to its list form. */
