@@ -33,15 +33,15 @@ import { findModel, useApp, type Tool } from '../../state/store';
 import { DEFAULT_DISPLAY, type DisplayOptions } from '../../state/types';
 import { ToolbarPortal } from '../../shell/ToolbarSlot';
 import { openMenuBelow } from '../../shell/ContextMenu';
-import { checkModel, openItem } from '../../shell/actions';
+import { checkModel, openCalculation, openItem } from '../../shell/actions';
 import { calcMenuEntries } from '../../shell/MenuBar';
 import { ModelCanvas, modelActions } from './ModelCanvas';
 import { registerEditor, type EditorCommand } from './commands';
 import { align, autoLayout, distribute, type AlignMode } from './layout';
 import { copyElements, pasteElements } from './ops';
 import type { OverlayCtx } from './graph';
+import { hasInference } from '../../calc/procedures';
 
-const PHASE2 = 'Available in a later version (roadmap phase 2)';
 
 export function DisplaySelects({ display, onChange, inference, disabled }: { display: DisplayOptions; onChange: (d: Partial<DisplayOptions>) => void; inference: boolean; disabled: boolean }) {
   return (
@@ -103,7 +103,7 @@ function Inner({ modelId }: { modelId: string }) {
 
   const valid = !!report && !!model && report.modelVersion === model.version;
   const overlay = useMemo<OverlayCtx | null>(
-    () => (valid && report ? { ov: report.data.overlay, alpha: report.data.alpha ?? 0.05, inference: report.procedure === 'bootstrap' } : null),
+    () => (valid && report ? { ov: report.data.overlay, alpha: report.data.alpha ?? 0.05, inference: hasInference(report.procedure) } : null),
     [valid, report],
   );
   const content = useMemo(() => (model ? { constructs: model.constructs, paths: model.paths, notes: model.notes } : null), [model]);
@@ -214,6 +214,11 @@ function Inner({ modelId }: { modelId: string }) {
   if (!model || !content) return <div className="welcome">This model no longer exists.</div>;
 
   const selConstructs = model.constructs.filter((c) => selection.includes(c.id));
+  // a selected path X -> Y presets the effect dialog
+  const openEffect = (effect: 'interaction' | 'quadratic') => {
+    const p = model.paths.find((x) => selection.includes(x.id));
+    useApp.getState().openDialog({ kind: 'effect', modelId, effect, predictorId: p?.from, targetId: p?.to });
+  };
   const applyPositions = (pos: Map<string, { x: number; y: number }>) => {
     if (!pos.size) return;
     actions.layout((m) => ({ ...m, constructs: m.constructs.map((c) => (pos.has(c.id) ? { ...c, ...pos.get(c.id)! } : c)) }));
@@ -261,16 +266,21 @@ function Inner({ modelId }: { modelId: string }) {
         {toolBtn('connect', <Spline />, 'Connect', 'C')}
         {toolBtn('note', <StickyNote />, 'Comment', 'N')}
         <span className="tb-sep" />
-        <button type="button" className="tb-btn" disabled title={`Moderating effect — ${PHASE2}`}>
+        <button type="button" className="tb-btn" title="Moderating effect: add an interaction term" onClick={() => openEffect('interaction')}>
           <Merge />
         </button>
-        <button type="button" className="tb-btn" disabled title={`Quadratic effect — ${PHASE2}`}>
+        <button type="button" className="tb-btn" title="Quadratic effect: add a squared term" onClick={() => openEffect('quadratic')}>
           <SquareFunction />
         </button>
-        <button type="button" className="tb-btn" disabled title={`Gaussian copula — ${PHASE2}`}>
+        <button type="button" className="tb-btn" title="Gaussian copula approach (endogeneity test)" onClick={() => openCalculation('copula', modelId)}>
           <Waypoints />
         </button>
-        <button type="button" className="tb-btn" disabled title={`Higher-order construct — ${PHASE2}`}>
+        <button
+          type="button"
+          className="tb-btn"
+          title="Higher-order construct: combine the selected constructs"
+          onClick={() => useApp.getState().openDialog({ kind: 'hoc', modelId, locIds: selConstructs.filter((c) => (c.kind ?? 'standard') === 'standard').map((c) => c.id) })}
+        >
           <Layers />
         </button>
         <span className="tb-sep" />

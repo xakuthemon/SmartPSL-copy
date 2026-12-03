@@ -109,7 +109,12 @@ export function computeIpma(run: PlsRun, settings: IpmaSettings): IpmaResult {
   const { total } = totalEffects(B);
 
   const reach = reachability(core);
-  const selected = settings.scope === 'direct' ? [...core.pred[t]] : core.names.map((_, i) => i).filter((i) => i !== t && reach[i][t]);
+  const candidates = settings.scope === 'direct' ? [...core.pred[t]] : core.names.map((_, i) => i).filter((i) => i !== t && reach[i][t]);
+  // interaction / quadratic terms have no measurement scale of their own: they stay in the model but not in the map
+  const termNames = new Set(run.plan.terms.map((x) => x.name));
+  const selected = candidates.filter((i) => !termNames.has(core.names[i]));
+  const skipped = candidates.filter((i) => termNames.has(core.names[i])).map((i) => core.names[i]);
+  if (skipped.length) warnings.push(`Effect terms (${skipped.join(', ')}) are not shown in the IPMA: they have no 0–100 performance scale.`);
   const constructs = selected.map((i) => ({ name: core.names[i], importance: total[i][t], performance: performance[i] }));
   const indicators: IpmaIndicatorEntry[] = [];
   for (const i of selected)

@@ -6,7 +6,21 @@ import { parsedDataset } from '../data/datasets';
 export function toModelSpec(m: ModelContent): ModelSpec {
   const byId = new Map(m.constructs.map((c) => [c.id, c.name]));
   return {
-    constructs: m.constructs.map((c) => ({ name: c.name, mode: c.mode, indicators: [...c.indicators] })),
+    constructs: m.constructs.map((c) => {
+      if (!c.kind || c.kind === 'standard') return { name: c.name, mode: c.mode, indicators: [...c.indicators] };
+      const factors = (c.factors ?? []).map((id) => byId.get(id) ?? `#${id}`);
+      if (c.kind === 'hoc') return { name: c.name, mode: c.mode, indicators: [], kind: 'hoc' as const, factors, hocApproach: c.hocApproach ?? 'repeatedIndicators' };
+      return {
+        name: c.name,
+        mode: 'A' as const,
+        indicators: [],
+        kind: c.kind,
+        factors,
+        method: c.method ?? 'twoStage',
+        termMetric: c.termMetric ?? 'unstandardized',
+        indicatorTreatment: c.indicatorTreatment ?? 'standardized',
+      };
+    }),
     paths: m.paths.filter((p) => byId.has(p.from) && byId.has(p.to)).map((p) => ({ from: byId.get(p.from)!, to: byId.get(p.to)! })),
   };
 }
@@ -22,7 +36,7 @@ export function validate(m: ModelContent, dataset: DatasetItem | null): ModelIss
   if (nonNum.length)
     issues.push({ level: 'warning', code: 'non-numeric', message: `Non-numeric cells in ${[...new Set(nonNum)].join(', ')} are treated as missing values.` });
   for (const c of m.constructs) {
-    if (c.mode === 'B' && c.indicators.length > 1) {
+    if ((c.kind ?? 'standard') === 'standard' && c.mode === 'B' && c.indicators.length > 1) {
       // formative block with perfectly collinear indicators cannot be estimated
       const cols = c.indicators.map((i) => parsed.columns[parsed.names.indexOf(i)]).filter(Boolean);
       for (let a = 0; a < cols.length; a++)

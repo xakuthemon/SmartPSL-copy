@@ -7,6 +7,7 @@ import { compileRule, groupRows, parsedDataset } from '../data/datasets';
 import { uid } from '../util/id';
 import { Dialog } from './Dialog';
 import { CalcDialog } from './CalcDialog';
+import { EffectDialog, HocDialog, HocFields, TermFields } from './ModelElementDialogs';
 import { IssueList } from './IssueList';
 
 function PromptDialog({ d }: { d: Extract<DialogState, { kind: 'prompt' }> }) {
@@ -152,8 +153,11 @@ function ConstructDialog({ d }: { d: Extract<DialogState, { kind: 'construct' }>
   const [c, setC] = useState<UIConstruct | undefined>(c0);
   if (!model || !c0 || !c) return null;
   const duplicate = model.constructs.some((x) => x.id !== c.id && x.name === c.name.trim());
+  const kind = c.kind ?? 'standard';
+  const nameOf = (id: string) => model.constructs.find((x) => x.id === id)?.name ?? '?';
+  const invalid = kind === 'hoc' && (c.factors?.length ?? 0) < 2;
   const save = () => {
-    if (!c.name.trim() || duplicate) return;
+    if (!c.name.trim() || duplicate || invalid) return;
     useApp.getState().updateModel(model.id, (m) => ({ ...m, constructs: m.constructs.map((x) => (x.id === c.id ? { ...c, name: c.name.trim() } : x)) }), { history: true });
     close();
   };
@@ -166,7 +170,7 @@ function ConstructDialog({ d }: { d: Extract<DialogState, { kind: 'construct' }>
   };
   return (
     <Dialog
-      title={`Construct: ${c0.name}`}
+      title={`${kind === 'hoc' ? 'Higher-order construct' : kind === 'interaction' ? 'Moderating effect' : kind === 'quadratic' ? 'Quadratic effect' : 'Construct'}: ${c0.name}`}
       icon={<Pencil />}
       onClose={close}
       footer={
@@ -175,7 +179,7 @@ function ConstructDialog({ d }: { d: Extract<DialogState, { kind: 'construct' }>
           <button type="button" className="btn" onClick={close}>
             Cancel
           </button>
-          <button type="button" className="btn primary" disabled={!c.name.trim() || duplicate} onClick={save}>
+          <button type="button" className="btn primary" disabled={!c.name.trim() || duplicate || invalid} onClick={save}>
             OK
           </button>
         </>
@@ -186,6 +190,18 @@ function ConstructDialog({ d }: { d: Extract<DialogState, { kind: 'construct' }>
         <input className="input" autoFocus value={c.name} onChange={(e) => setC({ ...c, name: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && save()} />
         {duplicate && <span className="hint" style={{ color: 'var(--bad-fg)' }}>Another construct already has this name.</span>}
       </div>
+      {(kind === 'interaction' || kind === 'quadratic') && (
+        <>
+          <div className="field">
+            <label>{kind === 'quadratic' ? 'Independent variable' : 'Independent variable × moderator'}</label>
+            <span>{(c.factors ?? []).map(nameOf).join(' × ') || '—'}</span>
+          </div>
+          <TermFields c={c} onChange={(p) => setC({ ...c, ...p })} />
+        </>
+      )}
+      {kind === 'hoc' && <HocFields model={model} selfId={c.id} value={c} onChange={(p) => setC({ ...c, ...p })} />}
+      {kind === 'standard' && (
+        <>
       <div className="field">
         <label>Measurement model</label>
         <div className="radio-group">
@@ -230,6 +246,8 @@ function ConstructDialog({ d }: { d: Extract<DialogState, { kind: 'construct' }>
           ))}
         </div>
       </div>
+        </>
+      )}
       <div className="field" style={{ alignItems: 'start' }}>
         <label>Notes</label>
         <textarea className="input" rows={3} value={c.notes} onChange={(e) => setC({ ...c, notes: e.target.value })} />
@@ -396,6 +414,10 @@ export function DialogHost() {
       return <ConfirmDialog d={d} />;
     case 'construct':
       return <ConstructDialog d={d} />;
+    case 'effect':
+      return <EffectDialog d={d} />;
+    case 'hoc':
+      return <HocDialog d={d} />;
     case 'group':
       return <GroupDialog d={d} />;
     case 'issues':

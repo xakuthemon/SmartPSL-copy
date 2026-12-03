@@ -58,7 +58,7 @@ export function ResultGrid({ t, decimals, alpha, sort, onSort }: { t: ResultTabl
                 const cls = typeof v === 'string' ? 'text' : thresholdClass(rules[j], v, alpha);
                 return (
                   <td key={j} className={cls}>
-                    {typeof v === 'number' && ints.has(j) && Number.isFinite(v) ? String(Math.round(v)) : fmt(v, decimals)}
+                    {typeof v === 'number' && ints.has(j) && Number.isInteger(v) ? String(v) : fmt(v, decimals)}
                   </td>
                 );
               })}

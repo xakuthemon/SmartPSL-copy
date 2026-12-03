@@ -14,25 +14,24 @@ import {
   type OnMove,
   type Viewport,
 } from '@xyflow/react';
-import { ArrowBigDown, ArrowBigLeft, ArrowBigRight, ArrowBigUp, ClipboardPaste, FlipHorizontal, Layers, LayoutGrid, Merge, Pencil, Repeat, StickyNote, Trash2, X, CirclePlus } from 'lucide-react';
+import { ArrowBigDown, ArrowBigLeft, ArrowBigRight, ArrowBigUp, ClipboardPaste, FlipHorizontal, Layers, LayoutGrid, Merge, Pencil, Repeat, SquareFunction, StickyNote, Trash2, X, CirclePlus } from 'lucide-react';
 import { findModel, newConstruct, useApp } from '../../state/store';
-import type { DisplayOptions, IndicatorSide, ModelContent, ModelItem } from '../../state/types';
+import { isTermUI, type DisplayOptions, type IndicatorSide, type ModelContent, type ModelItem } from '../../state/types';
 import { uid } from '../../util/id';
 import { openContextMenu, type MenuEntry } from '../../shell/ContextMenu';
 import { INDICATOR_MIME } from '../../shell/IndicatorList';
 import { prompt } from '../../shell/actions';
 import { buildGraph, type FlowEdge, type FlowNode, type OverlayCtx } from './graph';
-import { ConstructNode, IndicatorNode, NoteNode } from './nodes';
+import { ConstructNode, IndicatorNode, NoteNode, TermNode } from './nodes';
 import { FloatingEdge } from './FloatingEdge';
 import { autoLayout, CH, CW, suggestName } from './layout';
 import { addIndicators, addPath, deleteElements, reversePath, uniqueConstructName } from './ops';
 import { editorCommand } from './commands';
 
-const nodeTypes = { construct: ConstructNode, indicator: IndicatorNode, note: NoteNode };
+const nodeTypes = { construct: ConstructNode, term: TermNode, indicator: IndicatorNode, note: NoteNode };
 const edgeTypes = { floating: FloatingEdge };
 const viewports = new Map<string, Viewport>();
 const EMPTY = new Set<string>();
-const PHASE2 = 'Available in a later version (roadmap phase 2)';
 
 interface Props {
   content: ModelContent;
@@ -175,6 +174,11 @@ export function ModelCanvas({ content, display, overlay, editable, modelId, view
     if (!actions || !isConstruct(c.source) || !isConstruct(c.target)) return;
     const m = actions.get();
     if (!m) return;
+    const target = m.constructs.find((x) => x.id === c.target);
+    if (target && isTermUI(target)) {
+      useApp.getState().showToast('Interaction and quadratic terms cannot have incoming paths.');
+      return;
+    }
     const r = addPath(m, c.source, c.target);
     if (r.error) useApp.getState().showToast(r.error);
     else if (r.model) {
@@ -192,8 +196,10 @@ export function ModelCanvas({ content, display, overlay, editable, modelId, view
     const hit = constructAt(p.x, p.y);
     setDropHint(hit ? `Add to ${hit.name}` : 'Create a new construct');
   };
+  // indicators attach to standard constructs only (terms and HOCs get theirs from other constructs)
   const constructAt = (x: number, y: number) =>
     content.constructs.find((c) => {
+      if ((c.kind ?? 'standard') !== 'standard') return false;
       const dx = (x - (c.x + CW / 2)) / (CW / 2 + 10);
       const dy = (y - (c.y + CH / 2)) / (CH / 2 + 10);
       return dx * dx + dy * dy <= 1;
@@ -226,9 +232,37 @@ export function ModelCanvas({ content, display, overlay, editable, modelId, view
   const constructMenu = (id: string): MenuEntry[] => {
     const c = content.constructs.find((x) => x.id === id);
     if (!c || !actions) return [];
+    const props: MenuEntry = { label: 'Properties…', icon: <Pencil />, onClick: () => modelId && useApp.getState().openDialog({ kind: 'construct', modelId, constructId: id }) };
+    const del: MenuEntry = { label: 'Delete', icon: <Trash2 />, shortcut: 'Del', onClick: () => actions.remove(storeSel.includes(id) ? storeSel : [id]) };
+    if (isTermUI(c)) return [{ title: c.name }, props, { label: 'Rename…', shortcut: 'F2', onClick: () => actions.renameConstruct(id) }, { sep: true }, del];
+    // standard constructs selected together with this one become the lower-order constructs
+    const locIds = [...new Set([id, ...storeSel])].filter((x) => content.constructs.some((k) => k.id === x && (k.kind ?? 'standard') === 'standard'));
+    const hocEntry: MenuEntry =
+      c.kind === 'hoc'
+        ? { label: 'Higher-order construct settings…', icon: <Layers />, onClick: () => modelId && useApp.getState().openDialog({ kind: 'construct', modelId, constructId: id }) }
+        : {
+            label: locIds.length > 1 ? `Create higher-order construct (${locIds.length} lower-order)` : 'Create higher-order construct…',
+            icon: <Layers />,
+            onClick: () => modelId && useApp.getState().openDialog({ kind: 'hoc', modelId, locIds }),
+          };
+    if (c.kind === 'hoc')
+      return [
+        { title: c.name },
+        props,
+        { label: 'Rename…', shortcut: 'F2', onClick: () => actions.renameConstruct(id) },
+        {
+          label: c.mode === 'A' ? 'Invert measurement model (to formative)' : 'Invert measurement model (to reflective)',
+          icon: <FlipHorizontal />,
+          onClick: () => actions.invert(id),
+        },
+        { sep: true },
+        hocEntry,
+        { sep: true },
+        del,
+      ];
     return [
       { title: c.name },
-      { label: 'Properties…', icon: <Pencil />, onClick: () => modelId && useApp.getState().openDialog({ kind: 'construct', modelId, constructId: id }) },
+      props,
       { label: 'Rename…', shortcut: 'F2', onClick: () => actions.renameConstruct(id) },
       {
         label: c.mode === 'A' ? 'Invert measurement model (to formative)' : 'Invert measurement model (to reflective)',
@@ -241,15 +275,15 @@ export function ModelCanvas({ content, display, overlay, editable, modelId, view
       { label: 'Indicators top', icon: <ArrowBigUp />, checked: c.side === 'top', onClick: () => actions.side(id, 'top') },
       { label: 'Indicators bottom', icon: <ArrowBigDown />, checked: c.side === 'bottom', onClick: () => actions.side(id, 'bottom') },
       { sep: true },
-      { label: 'Create higher-order construct', icon: <Layers />, disabled: true, note: 'phase 2', hint: PHASE2 },
+      hocEntry,
       { sep: true },
-      { label: 'Delete', icon: <Trash2 />, shortcut: 'Del', onClick: () => actions.remove(storeSel.includes(id) ? storeSel : [id]) },
+      del,
     ];
   };
   const onNodeContextMenu = (e: React.MouseEvent, n: FlowNode) => {
     if (!editable || !actions) return;
     if (!storeSel.includes(n.id)) useApp.getState().setSelection([n.id]);
-    if (n.type === 'construct') openContextMenu(e, constructMenu(n.id));
+    if (n.type === 'construct' || n.type === 'term') openContextMenu(e, constructMenu(n.id));
     else if (n.type === 'indicator')
       openContextMenu(e, [
         { title: n.data.name },
@@ -263,7 +297,16 @@ export function ModelCanvas({ content, display, overlay, editable, modelId, view
     if (!editable || !actions || edge.data?.kind !== 'path') return;
     useApp.getState().setSelection([edge.id]);
     openContextMenu(e, [
-      { label: 'Add moderating effect', icon: <Merge />, disabled: true, note: 'phase 2', hint: PHASE2 },
+      {
+        label: 'Add moderating effect…',
+        icon: <Merge />,
+        onClick: () => modelId && useApp.getState().openDialog({ kind: 'effect', modelId, effect: 'interaction', predictorId: edge.source, targetId: edge.target }),
+      },
+      {
+        label: 'Add quadratic effect…',
+        icon: <SquareFunction />,
+        onClick: () => modelId && useApp.getState().openDialog({ kind: 'effect', modelId, effect: 'quadratic', predictorId: edge.source, targetId: edge.target }),
+      },
       {
         label: 'Reverse direction',
         icon: <Repeat />,
@@ -302,7 +345,7 @@ export function ModelCanvas({ content, display, overlay, editable, modelId, view
 
   const onNodeDoubleClick = (_: React.MouseEvent, n: FlowNode) => {
     if (!editable || !modelId) return;
-    if (n.type === 'construct') useApp.getState().openDialog({ kind: 'construct', modelId, constructId: n.id });
+    if (n.type === 'construct' || n.type === 'term') useApp.getState().openDialog({ kind: 'construct', modelId, constructId: n.id });
     else if (n.type === 'indicator') useApp.getState().openDialog({ kind: 'construct', modelId, constructId: n.data.constructId });
   };
 
@@ -356,7 +399,7 @@ export function ModelCanvas({ content, display, overlay, editable, modelId, view
         proOptions={{ hideAttribution: false }}
       >
         <Background variant={BackgroundVariant.Dots} gap={20} size={1} />
-        <MiniMap pannable zoomable nodeStrokeWidth={2} nodeColor={(n) => (n.type === 'construct' ? 'var(--construct-stroke)' : n.type === 'note' ? 'var(--note-stroke)' : 'var(--indicator-stroke)')} />
+        <MiniMap pannable zoomable nodeStrokeWidth={2} nodeColor={(n) => (n.type === 'construct' ? 'var(--construct-stroke)' : n.type === 'term' ? 'var(--term-stroke)' : n.type === 'note' ? 'var(--note-stroke)' : 'var(--indicator-stroke)')} />
         <Controls showInteractive={false} />
       </ReactFlow>
     </div>

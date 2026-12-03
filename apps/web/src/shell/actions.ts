@@ -1,4 +1,6 @@
 import { activeTab, findDataset, findModel, remapProject, useApp } from '../state/store';
+import type { ProcedureId } from '@latentis/engine';
+import { needsData } from '../calc/procedures';
 import type { Project, ReportItem, TabKind } from '../state/types';
 import { readDataFile } from '../data/importFile';
 import { downloadBlob, safeFileName } from '../util/format';
@@ -171,11 +173,15 @@ export function currentModelId(): string | null {
 }
 
 /** Model check, then the setup dialog of the procedure. */
-export function openCalculation(procedure: 'pls' | 'bootstrap', modelId?: string | null): void {
+export function openCalculation(procedure: ProcedureId, modelId?: string | null): void {
   const s = useApp.getState();
   const id = modelId ?? currentModelId();
   if (!id) {
     s.openDialog({ kind: 'error', title: 'No model selected', message: 'Open the model you want to estimate (double-click it in the workspace), then start the calculation.' });
+    return;
+  }
+  if (!needsData(procedure)) {
+    s.openDialog({ kind: 'calc', procedure, modelId: id });
     return;
   }
   const issues = preflight(id);

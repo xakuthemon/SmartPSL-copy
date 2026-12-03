@@ -1,17 +1,18 @@
 import type { Edge, Node } from '@xyflow/react';
 import type { DiagramOverlay } from '@latentis/engine';
-import type { DisplayOptions, ModelContent, UIConstruct } from '../../state/types';
+import { isTermUI, type DisplayOptions, type ModelContent, type UIConstruct } from '../../state/types';
 import { indicatorOffset } from './layout';
 
-export type ConstructData = { c: UIConstruct; value: string | null };
+export type ConstructData = { c: UIConstruct; value: string | null; /** Term label, e.g. "SAT × TRUST". */ detail?: string };
 export type IndicatorData = { name: string; constructId: string };
 export type NoteData = { text: string; editable: boolean; onCommit?: (id: string, text: string) => void };
-export type EdgeData = { kind: 'path' | 'outer'; label: string | null; width: number; tone: '' | 'sig' | 'nonsig' };
+export type EdgeData = { kind: 'path' | 'outer' | 'hoc'; label: string | null; width: number; tone: '' | 'sig' | 'nonsig' };
 
 export type ConstructNodeT = Node<ConstructData, 'construct'>;
+export type TermNodeT = Node<ConstructData, 'term'>;
 export type IndicatorNodeT = Node<IndicatorData, 'indicator'>;
 export type NoteNodeT = Node<NoteData, 'note'>;
-export type FlowNode = ConstructNodeT | IndicatorNodeT | NoteNodeT;
+export type FlowNode = ConstructNodeT | TermNodeT | IndicatorNodeT | NoteNodeT;
 export type FlowEdge = Edge<EdgeData, 'floating'>;
 
 /** Results shown on the diagram. `inference` = t and p values are available (resampling report). */
@@ -67,6 +68,20 @@ export function buildGraph(
   const edges: FlowEdge[] = [];
   const byId = new Map(m.constructs.map((c) => [c.id, c]));
   for (const c of m.constructs) {
+    if (isTermUI(c)) {
+      const f = (c.factors ?? []).map((id) => byId.get(id)?.name ?? '?');
+      nodes.push({
+        id: c.id,
+        type: 'term',
+        position: { x: c.x, y: c.y },
+        data: { c, value: null, detail: c.kind === 'quadratic' ? `${f[0] ?? '?'}²` : f.join(' × ') },
+        selected: sel.has(c.id),
+        draggable: editable,
+        connectable: editable,
+        selectable: editable,
+      });
+      continue;
+    }
     nodes.push({
       id: c.id,
       type: 'construct',
@@ -77,6 +92,30 @@ export function buildGraph(
       connectable: editable,
       selectable: editable,
     });
+    if (c.kind === 'hoc')
+      for (const lid of c.factors ?? []) {
+        const loc = byId.get(lid);
+        if (!loc) continue;
+        const reflective = c.mode === 'A';
+        const key = reflective ? `${c.name} -> ${loc.name}` : `${loc.name} -> ${c.name}`;
+        // repeated indicators: a path coefficient; two-stage: an outer loading / weight of the LOC score
+        const pv = ctx?.ov.paths[key];
+        const ov = ctx?.ov.outer[`${c.name}|${loc.name}`];
+        const v = pv && (pv.t !== undefined || !ov) ? pv : pv && ov ? { ...pv, t: reflective ? ov.tLoading : ov.tWeight, p: reflective ? ov.pLoading : ov.pWeight } : pv;
+        edges.push({
+          id: `h::${c.id}::${lid}`,
+          type: 'floating',
+          source: reflective ? c.id : lid,
+          target: reflective ? lid : c.id,
+          selectable: false,
+          data: {
+            kind: 'hoc',
+            label: pathLabel(v, d.paths, !!ctx?.inference),
+            width: v && Number.isFinite(v.coef) ? 1.4 + 4 * Math.min(1, Math.abs(v.coef)) : 1.6,
+            tone: tone(v?.p, ctx),
+          },
+        });
+      }
     c.indicators.forEach((ind, i) => {
       const nid = `${c.id}::${ind}`;
       nodes.push({

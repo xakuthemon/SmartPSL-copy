@@ -1,6 +1,22 @@
-import type { BootstrapSettings, CellGrid, ImportSettings, MissingTreatment, PlsAlgorithmSettings, ReportData } from '@latentis/engine';
+import type {
+  BootstrapSettings,
+  CellGrid,
+  HocApproach,
+  ImportSettings,
+  IndicatorTreatment,
+  InteractionMethod,
+  IpmaScope,
+  MissingTreatment,
+  PlsAlgorithmSettings,
+  ProcedureId,
+  ReportData,
+  SampleSizeSettings,
+  TermMetric,
+} from '@latentis/engine';
 
 export type IndicatorSide = 'left' | 'right' | 'top' | 'bottom';
+
+export type UIConstructKind = 'standard' | 'interaction' | 'quadratic' | 'hoc';
 
 export interface UIConstruct {
   id: string;
@@ -11,7 +27,18 @@ export interface UIConstruct {
   y: number;
   side: IndicatorSide;
   notes: string;
+  /** Absent = standard construct. */
+  kind?: UIConstructKind;
+  /** Interaction / quadratic term: constituent construct ids (independent variable first); HOC: lower-order construct ids. */
+  factors?: string[];
+  method?: InteractionMethod;
+  termMetric?: TermMetric;
+  indicatorTreatment?: IndicatorTreatment;
+  hocApproach?: HocApproach;
 }
+
+export const kindOfUI = (c: UIConstruct): UIConstructKind => c.kind ?? 'standard';
+export const isTermUI = (c: UIConstruct) => c.kind === 'interaction' || c.kind === 'quadratic';
 
 export interface UIPath {
   id: string;
@@ -38,6 +65,11 @@ export interface CalcSettings {
   bootstrap: BootstrapSettings;
   initialWeightsMode: 'all' | 'individual';
   openReport: boolean;
+  /** IPMA: target construct name ('' = last endogenous construct) and scope. */
+  ipma: { target: string; scope: IpmaScope };
+  /** Gaussian copula: dependent variables (construct names; empty = all endogenous). */
+  copula: { targets: string[] };
+  sampleSize: SampleSizeSettings;
 }
 
 export interface ModelItem extends ModelContent {
@@ -86,7 +118,7 @@ export interface ReportItem {
   projectId: string;
   modelId: string;
   name: string;
-  procedure: 'pls' | 'bootstrap';
+  procedure: ProcedureId;
   createdAt: string;
   modelVersion: number;
   modelSnapshot: ModelContent & { name: string };

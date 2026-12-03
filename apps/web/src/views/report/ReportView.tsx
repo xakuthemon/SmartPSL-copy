@@ -14,6 +14,8 @@ import { DisplaySelects } from '../model/ModelEditor';
 import type { OverlayCtx } from '../model/graph';
 import { BarChart, ResultGrid, sortedOrder, type SortState } from './ResultGrid';
 import { Histograms } from './Histograms';
+import { IpmaMapView, SimpleSlopesView } from './Charts';
+import { hasInference, PROCEDURE_LABEL } from '../../calc/procedures';
 
 interface ViewState {
   key: string;
@@ -126,7 +128,7 @@ export function ReportView({ reportId }: { reportId: string }) {
     });
   const collapsed = useMemo(() => new Set(st.collapsed), [st.collapsed]);
   const overlay = useMemo<OverlayCtx | null>(
-    () => (rep ? { ov: rep.data.overlay, alpha: rep.data.alpha ?? 0.05, inference: rep.procedure === 'bootstrap' } : null),
+    () => (rep ? { ov: rep.data.overlay, alpha: rep.data.alpha ?? 0.05, inference: hasInference(rep.procedure) } : null),
     [rep],
   );
 
@@ -184,7 +186,7 @@ export function ReportView({ reportId }: { reportId: string }) {
         {node?.view === 'diagram' && (
           <>
             <span className="tb-sep" />
-            <DisplaySelects display={display} inference={rep.procedure === 'bootstrap'} disabled={false} onChange={(d) => useApp.getState().setDisplay(`report:${reportId}`, d)} />
+            <DisplaySelects display={display} inference={hasInference(rep.procedure)} disabled={false} onChange={(d) => useApp.getState().setDisplay(`report:${reportId}`, d)} />
           </>
         )}
       </ToolbarPortal>
@@ -241,7 +243,7 @@ export function ReportView({ reportId }: { reportId: string }) {
           )}
         </div>
         <div className="report-note">
-          {rep.procedure === 'pls' ? 'PLS-SEM algorithm' : 'Bootstrapping'} · model “{rep.modelSnapshot.name}” · dataset “{rep.datasetName}” · {new Date(rep.createdAt).toLocaleString()}
+          {PROCEDURE_LABEL[rep.procedure] ?? rep.procedure} · model “{rep.modelSnapshot.name}” · dataset “{rep.datasetName}” · {new Date(rep.createdAt).toLocaleString()}
           {changed && (
             <span style={{ color: 'var(--mid-fg)', marginLeft: 8 }}>
               <TriangleAlert size={12} style={{ verticalAlign: -2 }} /> The model has changed since this calculation; the report shows the snapshot taken at run time.
@@ -262,6 +264,8 @@ export function ReportView({ reportId }: { reportId: string }) {
           </div>
         )}
         {node?.view === 'histograms' && rep.data.histograms && <Histograms items={rep.data.histograms} decimals={st.decimals} />}
+        {node?.view === 'simpleSlopes' && <SimpleSlopesView slopes={rep.data.slopes ?? []} decimals={st.decimals} />}
+        {node?.view === 'ipmaMap' && rep.data.ipma && <IpmaMapView map={rep.data.ipma} decimals={st.decimals} />}
         {table && (
           <div className="table-wrap">
             {table.note && <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>{table.note}</p>}

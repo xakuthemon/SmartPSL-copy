@@ -199,6 +199,15 @@ table.grid tr:hover td { filter: brightness(0.97); }
 .indicator { width: 70px; height: 26px; border: 1.5px solid var(--indicator-stroke); background: var(--indicator-fill); color: var(--indicator-text); border-radius: 3px; display: flex; align-items: center; justify-content: center; font-size: 11px; position: relative; }
 .indicator span { max-width: 64px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .indicator.selected { border-color: var(--edge-selected); box-shadow: 0 0 0 2px color-mix(in srgb, var(--edge-selected) 40%, transparent); }
+.construct.hoc { background: var(--hoc-fill); box-shadow: inset 0 0 0 3px var(--construct-fill), inset 0 0 0 4.5px var(--construct-stroke); }
+.construct.hoc.selected { box-shadow: inset 0 0 0 3px var(--construct-fill), inset 0 0 0 4.5px var(--edge-selected), 0 0 0 3px color-mix(in srgb, var(--edge-selected) 45%, transparent); }
+.construct .hoc-tag { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); font-size: 9px; letter-spacing: 0.04em; padding: 0 4px; border-radius: 6px; background: var(--surface); border: 1px solid var(--construct-stroke); color: var(--construct-stroke); font-weight: 600; }
+.term { min-width: 104px; max-width: 150px; height: 44px; border-radius: 22px; border: 2px solid var(--term-stroke); background: var(--term-fill); color: var(--term-text); display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 2px 14px; position: relative; }
+.term.quadratic { border-style: double; border-width: 3px; }
+.term .cname { font-weight: 600; font-size: 12px; max-width: 124px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term .tdetail { font-size: 10.5px; opacity: 0.85; max-width: 124px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.term.selected { box-shadow: 0 0 0 3px color-mix(in srgb, var(--edge-selected) 45%, transparent); border-color: var(--edge-selected); }
+.tool-connect .term { cursor: crosshair; }
 .note { min-width: 140px; min-height: 60px; max-width: 260px; padding: 8px 10px; background: var(--note-fill); border: 1px solid var(--note-stroke); border-radius: 4px; font-size: 12px; white-space: pre-wrap; box-shadow: var(--shadow-sm); }
 .note.selected { outline: 2px solid var(--edge-selected); }
 .note textarea { width: 100%; min-height: 50px; border: 0; background: transparent; resize: both; font: inherit; outline: none; }
@@ -234,11 +243,39 @@ table.grid tr:hover td { filter: brightness(0.97); }
 .edge-line.nonsig { stroke: var(--nonsig); stroke-dasharray: 5 3; }
 .edge-arrow.nonsig { fill: var(--nonsig); }
 .edge-line.selected { stroke: var(--edge-selected); }
+.edge-line.hoc { stroke: var(--hoc-edge); stroke-dasharray: 7 3; }
+.edge-arrow.hoc { fill: var(--hoc-edge); }
+.edge-line.hoc.sig { stroke: var(--sig); }
+.edge-arrow.hoc.sig { fill: var(--sig); }
+.edge-line.hoc.nonsig { stroke: var(--nonsig); }
+.edge-arrow.hoc.nonsig { fill: var(--nonsig); }
 .edge-arrow.selected { fill: var(--edge-selected); }
 .edge-label.outer { font-size: 10px; padding: 0 3px; opacity: 0.95; }
 .results-badge { position: absolute; top: 8px; left: 8px; z-index: 5; display: flex; align-items: center; gap: 8px; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 3px 10px; font-size: 12px; box-shadow: var(--shadow-sm); }
 .link { display: inline-flex; align-items: center; gap: 3px; border: 0; background: transparent; color: var(--primary); cursor: pointer; padding: 0; text-decoration: underline; text-underline-offset: 2px; }
 .canvas-empty { position: absolute; left: 50%; top: 40%; transform: translate(-50%, -50%); max-width: 420px; text-align: center; color: var(--text-muted); background: var(--surface); border: 1px dashed var(--border-strong); border-radius: 8px; padding: 14px 18px; pointer-events: none; z-index: 4; }
+.chart-box { position: relative; max-width: 760px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); padding: 6px; }
+.chart text { fill: var(--text-muted); font-size: 11px; font-family: var(--font-mono); }
+.chart .chart-title { font-family: var(--font-ui); font-size: 12px; fill: var(--text); }
+.chart .chart-note { font-family: var(--font-ui); font-size: 10.5px; fill: var(--text-faint); }
+.chart .ipma-label { font-family: var(--font-ui); font-size: 11px; fill: var(--text); }
+.chart-grid { stroke: var(--border); stroke-width: 1; opacity: 0.7; }
+.chart-axis { stroke: var(--border-strong); stroke-width: 1; }
+.chart-cross { stroke: var(--text-faint); stroke-width: 1; }
+.chart-mean { stroke: var(--text-faint); stroke-width: 1.25; stroke-dasharray: 5 4; }
+.slope-line { stroke-width: 2; stroke-linecap: round; }
+.slope-line.slope-1 { stroke: var(--slope-1); }
+.slope-line.slope-2 { stroke: var(--slope-2); }
+.slope-line.slope-3 { stroke: var(--slope-3); }
+.slope-dot { stroke: var(--surface); stroke-width: 2; }
+.slope-dot.slope-1, .sw.slope-1 { fill: var(--slope-1); background: var(--slope-1); }
+.slope-dot.slope-2, .sw.slope-2 { fill: var(--slope-2); background: var(--slope-2); }
+.slope-dot.slope-3, .sw.slope-3 { fill: var(--slope-3); background: var(--slope-3); }
+.chart-tip .sw, .legend .sw.slope-1, .legend .sw.slope-2, .legend .sw.slope-3 { display: inline-block; width: 12px; height: 3px; border-radius: 2px; vertical-align: 3px; margin-right: 4px; }
+.ipma-hit { fill: transparent; cursor: default; }
+.ipma-point { fill: var(--primary); stroke: var(--surface); stroke-width: 2; }
+.ipma-point.on { fill: var(--accent); }
+.chart-tip { position: absolute; top: 12px; transform: translate(-50%, 0); min-width: 200px; pointer-events: none; background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-md); padding: 6px 8px; font-size: 12px; display: flex; flex-direction: column; gap: 2px; z-index: 2; }
 .hist-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 14px; }
 .hist-grid figure { border: 1px solid var(--border); border-radius: 6px; padding: 6px; background: var(--surface); }
 .report-nav .tree-item { padding-top: 4px; padding-bottom: 4px; }

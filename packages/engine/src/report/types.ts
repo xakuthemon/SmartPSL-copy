@@ -35,7 +35,7 @@ export interface ResultTable {
   matrix?: MatrixSpec;
   /** One rule for the whole table or one per column. */
   threshold?: ThresholdRule | ThresholdRule[];
-  /** Columns holding integers (no decimals). */
+  /** Columns whose whole-number values are shown without decimals. */
   integerCols?: number[];
   /** Row header label (top-left cell). */
   corner?: string;

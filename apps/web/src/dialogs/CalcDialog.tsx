@@ -1,16 +1,22 @@
 import { useMemo, useState } from 'react';
 import { Play, RotateCcw, Settings2 } from 'lucide-react';
-import type { CiMethod, PlsAlgorithmSettings } from '@latentis/engine';
+import { inverseSquareRootN, type CiMethod, type PlsAlgorithmSettings, type ProcedureId } from '@latentis/engine';
 import { DEFAULT_CALC, findDataset, findModel, mergeCalcSettings, useApp } from '../state/store';
-import type { CalcSettings } from '../state/types';
+import type { CalcSettings, ModelItem } from '../state/types';
 import { preflight, startCalculation } from '../calc/runner';
-import { parsedDataset } from '../data/datasets';
+import { toModelSpec } from '../calc/modelSpec';
+import { isConsistent, needsData, PROCEDURE_LABEL, usesBootstrap } from '../calc/procedures';
+import { datasetDescriptives, parsedDataset } from '../data/datasets';
 import { Dialog } from './Dialog';
 import { IssueList } from './IssueList';
 
-type TabId = 'bootstrap' | 'pls' | 'missing' | 'weighting';
+type TabId = 'bootstrap' | 'plsc' | 'ipma' | 'copula' | 'sampleSize' | 'pls' | 'missing' | 'weighting';
 
-const TITLES: Record<'pls' | 'bootstrap', string> = { pls: 'PLS-SEM algorithm', bootstrap: 'Bootstrapping' };
+/** Endogenous constructs of the model (names), in model order. */
+function endogenous(model: ModelItem): string[] {
+  const spec = toModelSpec(model);
+  return spec.constructs.filter((c) => spec.paths.some((p) => p.to === c.name)).map((c) => c.name);
+}
 
 function Num({ value, onChange, min, max, step, width = 110 }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; width?: number }) {
   return (
@@ -39,13 +45,23 @@ function Radio<T extends string>({ value, options, onChange, name }: { value: T;
   );
 }
 
-export function CalcDialog({ procedure, modelId }: { procedure: 'pls' | 'bootstrap'; modelId: string }) {
+export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; modelId: string }) {
   const model = useApp((s) => findModel(s.projects, modelId)?.model);
   const dataset = useApp((s) => (model ? findDataset(s.projects, model.datasetId)?.dataset : undefined));
   const close = useApp((s) => s.closeDialog);
-  const [st, setSt] = useState<CalcSettings>(() => mergeCalcSettings(model?.lastSettings));
-  const [tab, setTab] = useState<TabId>(procedure === 'bootstrap' ? 'bootstrap' : 'pls');
-  const issues = useMemo(() => preflight(modelId), [modelId]);
+  const endo = useMemo(() => (model ? endogenous(model) : []), [model]);
+  const [st, setSt] = useState<CalcSettings>(() => {
+    const merged = mergeCalcSettings(model?.lastSettings);
+    // targets that no longer exist fall back to the defaults
+    if (!endo.includes(merged.ipma.target)) merged.ipma = { ...merged.ipma, target: endo[endo.length - 1] ?? '' };
+    const kept = merged.copula.targets.filter((t) => endo.includes(t));
+    merged.copula = { targets: kept.length ? kept : [...endo] };
+    return merged;
+  });
+  const firstTab: TabId =
+    procedure === 'bootstrap' || procedure === 'cbootstrap' ? 'bootstrap' : procedure === 'plsc' ? 'plsc' : procedure === 'ipma' ? 'ipma' : procedure === 'copula' ? 'copula' : procedure === 'sampleSize' ? 'sampleSize' : 'pls';
+  const [tab, setTab] = useState<TabId>(firstTab);
+  const issues = useMemo(() => (needsData(procedure) ? preflight(modelId) : []), [modelId, procedure]);
   const cores = navigator.hardwareConcurrency || 1;
 
   const pls = (patch: Partial<PlsAlgorithmSettings>) => setSt((s) => ({ ...s, pls: { ...s.pls, ...patch } }));
@@ -65,12 +81,38 @@ export function CalcDialog({ procedure, modelId }: { procedure: 'pls' | 'bootstr
   }, [model, dataset]);
 
   const pairs = useMemo(() => model?.constructs.flatMap((c) => c.indicators.map((i) => ({ key: `${c.name}|${i}`, c: c.name, i }))) ?? [], [model]);
+  const ipmaRows = useMemo(() => {
+    if (!model || !dataset || procedure !== 'ipma') return [];
+    try {
+      const desc = new Map(datasetDescriptives(dataset).map((x) => [x.name, x]));
+      const seen = new Set<string>();
+      return model.constructs.flatMap((c) =>
+        c.indicators.filter((i) => !seen.has(i) && (seen.add(i), true)).map((i) => ({ c: c.name, i, observedMin: desc.get(i)?.observedMin ?? NaN, observedMax: desc.get(i)?.observedMax ?? NaN })),
+      );
+    } catch {
+      return [];
+    }
+  }, [model, dataset, procedure]);
+  const setScale = (name: string, key: 'min' | 'max', v: number) => {
+    if (!dataset) return;
+    const cur = { ...dataset.scale[name] };
+    if (!Number.isFinite(v)) delete cur[key];
+    else cur[key] = v;
+    useApp.getState().updateDataset(dataset.id, { scale: { ...dataset.scale, [name]: cur } });
+  };
+  const ss = st.sampleSize;
+  const ssResult = procedure === 'sampleSize' && ss.betaMin > 0 && ss.betaMin < 1 && ss.alpha > 0 && ss.alpha < 0.5 && ss.power > 0.5 && ss.power < 1 ? inverseSquareRootN(ss.betaMin, ss.alpha, ss.power, ss.tails) : null;
 
   const errors: string[] = [];
-  if (!Number.isInteger(st.pls.maxIterations) || st.pls.maxIterations < 0) errors.push('Maximum iterations must be a whole number ≥ 0.');
-  if (!Number.isInteger(st.pls.stopCriterionExponent) || st.pls.stopCriterionExponent < 1 || st.pls.stopCriterionExponent > 15)
-    errors.push('Stop criterion exponent must be a whole number between 1 and 15.');
-  if (procedure === 'bootstrap') {
+  if (needsData(procedure)) {
+    if (!Number.isInteger(st.pls.maxIterations) || st.pls.maxIterations < 0) errors.push('Maximum iterations must be a whole number ≥ 0.');
+    if (!Number.isInteger(st.pls.stopCriterionExponent) || st.pls.stopCriterionExponent < 1 || st.pls.stopCriterionExponent > 15)
+      errors.push('Stop criterion exponent must be a whole number between 1 and 15.');
+  }
+  if (procedure === 'ipma' && !st.ipma.target) errors.push('Select the target construct (the model needs an endogenous construct).');
+  if (procedure === 'copula' && !st.copula.targets.length) errors.push('Select at least one dependent variable.');
+  if (procedure === 'sampleSize' && !ssResult) errors.push('Enter |β_min| in (0, 1), α in (0, 0.5) and power in (0.5, 1).');
+  if (usesBootstrap(procedure)) {
     if (!Number.isInteger(st.bootstrap.subsamples) || st.bootstrap.subsamples < 10) errors.push('Use at least 10 subsamples.');
     if (!(st.bootstrap.alpha > 0 && st.bootstrap.alpha < 0.5)) errors.push('The significance level must be between 0 and 0.5.');
     if (st.bootstrap.seedMode === 'fixed' && !Number.isInteger(st.bootstrap.seed)) errors.push('The seed must be a whole number.');
@@ -84,16 +126,25 @@ export function CalcDialog({ procedure, modelId }: { procedure: 'pls' | 'bootstr
     void startCalculation(procedure, modelId, st);
   };
 
-  const tabs: [TabId, string][] = [
-    ...(procedure === 'bootstrap' ? ([['bootstrap', 'Bootstrapping']] as [TabId, string][]) : []),
+  const common: [TabId, string][] = [
     ['pls', 'PLS-SEM algorithm'],
     ['missing', 'Missing values'],
     ['weighting', 'Weighting'],
   ];
+  const tabs: [TabId, string][] =
+    procedure === 'sampleSize'
+      ? [['sampleSize', 'Minimum sample size']]
+      : [
+          ...(procedure === 'ipma' ? ([['ipma', 'IPMA']] as [TabId, string][]) : []),
+          ...(procedure === 'copula' ? ([['copula', 'Gaussian copula']] as [TabId, string][]) : []),
+          ...(usesBootstrap(procedure) ? ([['bootstrap', 'Bootstrapping']] as [TabId, string][]) : []),
+          ...(isConsistent(procedure) ? ([['plsc', 'Consistent PLS-SEM']] as [TabId, string][]) : []),
+          ...common,
+        ];
 
   return (
     <Dialog
-      title={`${TITLES[procedure]}${model ? ` — ${model.name}` : ''}`}
+      title={`${PROCEDURE_LABEL[procedure]}${model ? ` — ${model.name}` : ''}`}
       icon={<Settings2 />}
       onClose={close}
       footer={
@@ -105,7 +156,16 @@ export function CalcDialog({ procedure, modelId }: { procedure: 'pls' | 'bootstr
             type="button"
             className="btn"
             title="Restore the default settings"
-            onClick={() => setSt({ ...DEFAULT_CALC, pls: { ...DEFAULT_CALC.pls }, bootstrap: { ...DEFAULT_CALC.bootstrap } })}
+            onClick={() =>
+              setSt({
+                ...DEFAULT_CALC,
+                pls: { ...DEFAULT_CALC.pls },
+                bootstrap: { ...DEFAULT_CALC.bootstrap },
+                ipma: { ...DEFAULT_CALC.ipma, target: endo[endo.length - 1] ?? '' },
+                copula: { targets: [...endo] },
+                sampleSize: { ...DEFAULT_CALC.sampleSize },
+              })
+            }
           >
             <RotateCcw /> Defaults
           </button>
@@ -128,6 +188,157 @@ export function CalcDialog({ procedure, modelId }: { procedure: 'pls' | 'bootstr
       </div>
       {issues.length > 0 && <IssueList issues={issues} />}
       {errors.length > 0 && <IssueList issues={errors.map((message) => ({ level: 'error', message }))} />}
+
+      {tab === 'plsc' && (
+        <div>
+          <div className="field">
+            <label>Initial calculation</label>
+            <div className="col" style={{ gap: 6 }}>
+              <div className="radio-group">
+                <label>
+                  <input type="radio" name="connectAll" checked={!st.pls.connectAll} onChange={() => pls({ connectAll: false })} /> Model as specified (default)
+                </label>
+                <label>
+                  <input type="radio" name="connectAll" checked={!!st.pls.connectAll} onChange={() => pls({ connectAll: true })} /> Connect all constructs
+                </label>
+              </div>
+              <span className="hint">
+                Weights for the correction come from a PLS-SEM run on the model as drawn, or with every pair of constructs connected (inner weights from their correlations).
+              </span>
+            </div>
+          </div>
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            Consistent PLS corrects the reflective (Mode A) constructs: c² = w′(S − diag S)w / w′(ww′ − diag ww′)w, consistent loadings λ = c·w, ρ_A = (w′w)²c², and construct
+            correlations divided by √(ρ_A,i·ρ_A,j). Formative and single-item constructs keep ρ_A = 1.
+            {procedure === 'cbootstrap' ? ' Every bootstrap subsample is estimated with PLSc.' : ''}
+          </p>
+        </div>
+      )}
+
+      {tab === 'ipma' && (
+        <div>
+          <div className="field">
+            <label>Target construct</label>
+            <select className="select" value={st.ipma.target} onChange={(e) => setSt((s) => ({ ...s, ipma: { ...s.ipma, target: e.target.value } }))}>
+              {endo.length === 0 && <option value="">(no endogenous construct)</option>}
+              {endo.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="field">
+            <label>Constructs</label>
+            <div className="radio-group">
+              <label>
+                <input type="radio" name="scope" checked={st.ipma.scope === 'all'} onChange={() => setSt((s) => ({ ...s, ipma: { ...s.ipma, scope: 'all' } }))} /> All predecessors of the target (default)
+              </label>
+              <label>
+                <input type="radio" name="scope" checked={st.ipma.scope === 'direct'} onChange={() => setSt((s) => ({ ...s, ipma: { ...s.ipma, scope: 'direct' } }))} /> Direct predecessors only
+              </label>
+            </div>
+          </div>
+          <p className="muted" style={{ fontSize: 12.5, margin: '4px 0 6px' }}>
+            Indicators are rescaled to 0–100 with (x − min) / (max − min) · 100. Empty fields use the observed range. The ranges are stored with the dataset (also editable in the data view).
+          </p>
+          <div style={{ maxHeight: 240, overflow: 'auto', border: '1px solid var(--border)', borderRadius: 4 }}>
+            <table className="grid" style={{ width: '100%' }}>
+              <thead>
+                <tr>
+                  <th>Construct</th>
+                  <th style={{ textAlign: 'left' }}>Indicator</th>
+                  <th>Observed min</th>
+                  <th>Observed max</th>
+                  <th>Scale min</th>
+                  <th>Scale max</th>
+                </tr>
+              </thead>
+              <tbody>
+                {ipmaRows.map((r) => (
+                  <tr key={r.i}>
+                    <th>{r.c}</th>
+                    <td className="text">{r.i}</td>
+                    <td>{Number.isFinite(r.observedMin) ? r.observedMin : '–'}</td>
+                    <td>{Number.isFinite(r.observedMax) ? r.observedMax : '–'}</td>
+                    {(['min', 'max'] as const).map((k) => (
+                      <td className="edit" key={k}>
+                        <input
+                          type="number"
+                          placeholder={String(k === 'min' ? r.observedMin : r.observedMax)}
+                          defaultValue={dataset?.scale[r.i]?.[k] ?? ''}
+                          onBlur={(e) => setScale(r.i, k, e.currentTarget.value === '' ? NaN : Number(e.currentTarget.value))}
+                        />
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {tab === 'copula' && (
+        <div>
+          <div className="field" style={{ alignItems: 'start' }}>
+            <label>Dependent variables</label>
+            <div className="radio-group">
+              {endo.length === 0 && <span className="faint">The model has no endogenous constructs.</span>}
+              {endo.map((n) => (
+                <label key={n} className="check">
+                  <input
+                    type="checkbox"
+                    checked={st.copula.targets.includes(n)}
+                    onChange={(e) =>
+                      setSt((s) => ({ ...s, copula: { targets: e.target.checked ? endo.filter((x) => x === n || s.copula.targets.includes(x)) : s.copula.targets.filter((x) => x !== n) } }))
+                    }
+                  />{' '}
+                  {n}
+                </label>
+              ))}
+            </div>
+          </div>
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            For each dependent variable the structural regression is re-estimated with Gaussian copula terms Φ⁻¹(rank / (n + 1)) of its predictors — every combination when there
+            are up to five predictors. A Cramér-von Mises test checks that the predictors are non-normal. Significance comes from bootstrapping the whole procedure (Bootstrapping tab).
+          </p>
+        </div>
+      )}
+
+      {tab === 'sampleSize' && (
+        <div>
+          <div className="field">
+            <label>Minimum absolute path coefficient |β_min|</label>
+            <Num value={ss.betaMin} min={0.01} max={0.99} step={0.01} onChange={(v) => setSt((s) => ({ ...s, sampleSize: { ...s.sampleSize, betaMin: v } }))} />
+          </div>
+          <div className="field">
+            <label>Significance level (α)</label>
+            <Num value={ss.alpha} min={0.001} max={0.49} step={0.01} onChange={(v) => setSt((s) => ({ ...s, sampleSize: { ...s.sampleSize, alpha: v } }))} />
+          </div>
+          <div className="field">
+            <label>Statistical power</label>
+            <Num value={ss.power} min={0.51} max={0.99} step={0.05} onChange={(v) => setSt((s) => ({ ...s, sampleSize: { ...s.sampleSize, power: v } }))} />
+          </div>
+          <div className="field">
+            <label>Test</label>
+            <Radio
+              name="tails"
+              value={ss.tails}
+              onChange={(v) => setSt((s) => ({ ...s, sampleSize: { ...s.sampleSize, tails: v } }))}
+              options={[
+                ['one', 'One-tailed (Kock & Hadaya, default)'],
+                ['two', 'Two-tailed'],
+              ]}
+            />
+          </div>
+          <div className="field">
+            <label>Minimum sample size</label>
+            <b className="mono">{ssResult ? ssResult.nMin : '–'}</b>
+            <span className="hint">Inverse square root method: N = ceil(((z(1 − α) + z(power)) / |β_min|)²){ssResult ? `, z sum = ${ssResult.zSum.toFixed(3)}` : ''}.</span>
+          </div>
+        </div>
+      )}
 
       {tab === 'bootstrap' && (
         <div>

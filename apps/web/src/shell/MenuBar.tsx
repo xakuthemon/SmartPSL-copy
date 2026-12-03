@@ -34,10 +34,11 @@ import {
   renameItem,
 } from './actions';
 import { editorCommand } from '../views/model/commands';
+import type { ProcedureId } from '@latentis/engine';
 
 interface CalcEntry {
   label: string;
-  proc?: 'pls' | 'bootstrap';
+  proc?: ProcedureId;
   phase?: number;
 }
 
@@ -47,8 +48,8 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
   {
     title: 'Consistent PLS-SEM',
     items: [
-      { label: 'Consistent PLS-SEM algorithm (PLSc)', phase: 2 },
-      { label: 'Consistent bootstrapping', phase: 4 },
+      { label: 'Consistent PLS-SEM algorithm (PLSc)', proc: 'plsc' },
+      { label: 'Consistent bootstrapping', proc: 'cbootstrap' },
     ],
   },
   {
@@ -59,7 +60,7 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
       { label: 'Model comparison', phase: 3 },
     ],
   },
-  { title: 'Endogeneity', items: [{ label: 'Gaussian copula approach', phase: 2 }] },
+  { title: 'Endogeneity', items: [{ label: 'Gaussian copula approach', proc: 'copula' }] },
   {
     title: 'Validity',
     items: [
@@ -77,7 +78,7 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
       { label: 'Prediction-oriented segmentation (PLS-POS)', phase: 5 },
     ],
   },
-  { title: 'Importance-performance', items: [{ label: 'Importance-performance map analysis (IPMA)', phase: 2 }] },
+  { title: 'Importance-performance', items: [{ label: 'Importance-performance map analysis (IPMA)', proc: 'ipma' }] },
   { title: 'Necessary conditions', items: [{ label: 'Necessary condition analysis (NCA)', phase: 5 }] },
   {
     title: 'Other methods',
@@ -90,6 +91,7 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
       { label: 'Principal component analysis (PCA)', phase: 6 },
     ],
   },
+  { title: 'Sample size', items: [{ label: 'Minimum sample size (inverse square root)', proc: 'sampleSize' }] },
   {
     title: 'Covariance-based SEM',
     items: [

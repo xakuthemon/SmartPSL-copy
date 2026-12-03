@@ -28,6 +28,15 @@
   --indicator-text: #2a2f73;
   --note-fill: #fdf0e3;
   --note-stroke: #e2a66f;
+  --term-fill: #fbeee9;
+  --term-stroke: #c2532f;
+  --term-text: #6e2a14;
+  --hoc-fill: #d3ece8;
+  --hoc-edge: #4f55b3;
+  /* simple slope lines: one-hue ordinal ramp (moderator −1 SD, mean, +1 SD) */
+  --slope-1: #5fb0a8;
+  --slope-2: #178a82;
+  --slope-3: #0a5752;
   --edge: #536173;
   --edge-selected: #e4572e;
 
@@ -62,6 +71,9 @@
     --primary-hover: #4cc6bb;
     --primary-soft: #183d3b;
     --primary-contrast: #0b1414;
+    --slope-1: #2c7d76;
+    --slope-2: #35b3a8;
+    --slope-3: #8fe0d6;
     --construct-fill: #173734;
     --construct-stroke: #45c0b4;
     --construct-text: #d4f3ef;
@@ -70,6 +82,11 @@
     --indicator-text: #dfe1fb;
     --note-fill: #3a2c1d;
     --note-stroke: #b98552;
+    --term-fill: #3b2219;
+    --term-stroke: #f08a64;
+    --term-text: #ffd9c9;
+    --hoc-fill: #12403b;
+    --hoc-edge: #9da2f0;
     --edge: #9aa6b5;
     --sig: #4cc6bb;
     --nonsig: #f07d8f;
@@ -97,6 +114,9 @@
   --primary-hover: #4cc6bb;
   --primary-soft: #183d3b;
   --primary-contrast: #0b1414;
+  --slope-1: #2c7d76;
+  --slope-2: #35b3a8;
+  --slope-3: #8fe0d6;
   --construct-fill: #173734;
   --construct-stroke: #45c0b4;
   --construct-text: #d4f3ef;
@@ -105,6 +125,11 @@
   --indicator-text: #dfe1fb;
   --note-fill: #3a2c1d;
   --note-stroke: #b98552;
+  --term-fill: #3b2219;
+  --term-stroke: #f08a64;
+  --term-text: #ffd9c9;
+  --hoc-fill: #12403b;
+  --hoc-edge: #9da2f0;
   --edge: #9aa6b5;
   --sig: #4cc6bb;
   --nonsig: #f07d8f;

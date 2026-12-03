@@ -46,6 +46,7 @@ export function buildSampleSizeReport(s: SampleSizeSettings, title: string): Rep
     rows: rows.map((x) => x[0]),
     cols: ['Value'],
     data: rows.map((x) => [x[1]]),
+    integerCols: [0],
     note: 'Kock & Hadaya (2018): N_min = ceil(((z(1 − α) + z(power)) / |β_min|)²).',
   };
   const betas = Array.from({ length: 10 }, (_, i) => Math.round((i + 1) * 5) / 100);

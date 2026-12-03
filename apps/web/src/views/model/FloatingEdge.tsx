@@ -1,6 +1,6 @@
 import { EdgeLabelRenderer, useInternalNode, type EdgeProps, type InternalNode } from '@xyflow/react';
 import type { FlowEdge } from './graph';
-import { ellipseBorder, rectBorder } from './geometry';
+import { ellipseBorder, rectBorder, roundRectBorder } from './geometry';
 
 function box(n: InternalNode) {
   const w = n.measured.width ?? 0;
@@ -10,6 +10,7 @@ function box(n: InternalNode) {
 
 function border(n: InternalNode, toward: { x: number; y: number }) {
   const b = box(n);
+  if (n.type === 'term') return roundRectBorder(b.x, b.y, b.w / 2, b.h / 2, toward.x, toward.y);
   return n.type === 'construct' ? ellipseBorder(b.x, b.y, b.w / 2, b.h / 2, toward.x, toward.y) : rectBorder(b.x, b.y, b.w / 2, b.h / 2, toward.x, toward.y);
 }
 

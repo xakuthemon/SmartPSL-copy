@@ -48,6 +48,61 @@ function ConstructProps({ model, c }: { model: ModelItem; c: UIConstruct }) {
   };
   const preds = model.paths.filter((p) => p.to === c.id).length;
   const succs = model.paths.filter((p) => p.from === c.id).length;
+  const kind = c.kind ?? 'standard';
+  if (kind !== 'standard') {
+    const nameOf = (id: string) => model.constructs.find((x) => x.id === id)?.name ?? '?';
+    const title = kind === 'hoc' ? 'Higher-order construct' : kind === 'interaction' ? 'Moderating effect' : 'Quadratic effect';
+    const method = c.method === 'productIndicator' ? 'Product indicator' : c.method === 'orthogonalizing' ? 'Orthogonalizing' : 'Two-stage';
+    const approach = { repeatedIndicators: 'Repeated indicators', extendedRepeatedIndicators: 'Extended repeated indicators', embeddedTwoStage: 'Embedded two-stage', disjointTwoStage: 'Disjoint two-stage' }[c.hocApproach ?? 'repeatedIndicators'];
+    return (
+      <>
+        <div className="section-title">{title}</div>
+        <Field label="Name">
+          <CommitInput
+            value={c.name}
+            onCommit={(v) => {
+              const name = v.trim();
+              if (!name) return;
+              if (model.constructs.some((x) => x.id !== c.id && x.name === name)) {
+                s.showToast(`A construct named “${name}” already exists`);
+                return;
+              }
+              change((x) => ({ ...x, name }));
+            }}
+          />
+        </Field>
+        {kind === 'hoc' ? (
+          <>
+            <Field label="Lower-order constructs">{(c.factors ?? []).map(nameOf).join(', ') || '—'}</Field>
+            <Field label="Measurement model">{c.mode === 'A' ? 'Reflective (Mode A)' : 'Formative (Mode B)'}</Field>
+            <Field label="Approach">{approach}</Field>
+          </>
+        ) : (
+          <>
+            <Field label="Constructs">{(c.factors ?? []).map(nameOf).join(' × ') || '—'}</Field>
+            <Field label="Method">
+              {method}
+              {c.method === undefined || c.method === 'twoStage' ? ` (${c.termMetric === 'standardized' ? 'standardized' : 'unstandardized'} term)` : ''}
+            </Field>
+          </>
+        )}
+        <Field label="Role">
+          <span className="muted">{succs ? `${succs} successor${succs > 1 ? 's' : ''}` : 'Not connected'}</span>
+        </Field>
+        <Field label="Notes">
+          <CommitInput multiline value={c.notes} onCommit={(v) => change((x) => ({ ...x, notes: v }))} />
+        </Field>
+        <div className="row" style={{ marginTop: 8 }}>
+          <button type="button" className="btn" onClick={() => s.openDialog({ kind: 'construct', modelId: model.id, constructId: c.id })}>
+            Settings…
+          </button>
+          <button type="button" className="btn danger" onClick={() => editorCommand('delete')}>
+            <Trash2 /> Delete
+          </button>
+        </div>
+      </>
+    );
+  }
   return (
     <>
       <div className="section-title">Construct</div>

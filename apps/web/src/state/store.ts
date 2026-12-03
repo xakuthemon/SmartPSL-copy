@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { DEFAULT_BOOTSTRAP_SETTINGS, DEFAULT_PLS_SETTINGS, type ImportSettings } from '@latentis/engine';
+import { DEFAULT_BOOTSTRAP_SETTINGS, DEFAULT_PLS_SETTINGS, DEFAULT_SAMPLE_SIZE_SETTINGS, type ImportSettings, type ProcedureId } from '@latentis/engine';
 import { uid } from '../util/id';
 import type { CalcSettings, DatasetItem, DisplayOptions, ModelContent, ModelItem, Project, ReportItem, Tab, TabKind, UIConstruct } from './types';
 import { DEFAULT_DISPLAY } from './types';
@@ -7,7 +7,9 @@ import { DEFAULT_DISPLAY } from './types';
 export type Tool = 'select' | 'construct' | 'connect' | 'note';
 
 export type DialogState =
-  | { kind: 'calc'; procedure: 'pls' | 'bootstrap'; modelId: string }
+  | { kind: 'calc'; procedure: ProcedureId; modelId: string }
+  | { kind: 'effect'; modelId: string; effect: 'interaction' | 'quadratic'; predictorId?: string; targetId?: string }
+  | { kind: 'hoc'; modelId: string; locIds: string[] }
   | { kind: 'progress'; title: string; done: number; total: number; phase: string; onCancel: () => void }
   | { kind: 'prompt'; title: string; label: string; value: string; onOk: (v: string) => void }
   | { kind: 'confirm'; title: string; message: string; okLabel?: string; onOk: () => void }
@@ -89,6 +91,9 @@ export const DEFAULT_CALC: CalcSettings = {
   bootstrap: { ...DEFAULT_BOOTSTRAP_SETTINGS },
   initialWeightsMode: 'all',
   openReport: true,
+  ipma: { target: '', scope: 'all' },
+  copula: { targets: [] },
+  sampleSize: { ...DEFAULT_SAMPLE_SIZE_SETTINGS },
 };
 
 /** Defaults overlaid with the settings remembered for a model. */
@@ -99,6 +104,9 @@ export function mergeCalcSettings(last?: Partial<CalcSettings>): CalcSettings {
     bootstrap: { ...DEFAULT_CALC.bootstrap, ...last?.bootstrap },
     initialWeightsMode: last?.initialWeightsMode ?? DEFAULT_CALC.initialWeightsMode,
     openReport: last?.openReport ?? DEFAULT_CALC.openReport,
+    ipma: { ...DEFAULT_CALC.ipma, ...last?.ipma },
+    copula: { ...DEFAULT_CALC.copula, ...last?.copula },
+    sampleSize: { ...DEFAULT_CALC.sampleSize, ...last?.sampleSize },
   };
 }
 

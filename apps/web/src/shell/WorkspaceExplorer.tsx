@@ -83,6 +83,8 @@ export function WorkspaceExplorer() {
         { sep: true },
         { label: 'Calculate: PLS-SEM algorithm', icon: <Play />, onClick: () => openCalculation('pls', id) },
         { label: 'Calculate: Bootstrapping', icon: <Play />, onClick: () => openCalculation('bootstrap', id) },
+        { label: 'Calculate: Consistent PLS-SEM algorithm', icon: <Play />, onClick: () => openCalculation('plsc', id) },
+        { label: 'Calculate: Consistent bootstrapping', icon: <Play />, onClick: () => openCalculation('cbootstrap', id) },
         { sep: true },
         ...common,
       ];

@@ -323,6 +323,15 @@ describe('IPMA vs reference', () => {
     const order = (x: typeof a) => [...x.constructs].sort((p, q) => q.importance - p.importance).map((p) => p.name);
     expect(order(a)).toEqual(order(b));
   });
+
+  it('leaves effect terms out of the map', () => {
+    const r = run(termModel('interaction', 'twoStage'));
+    const res = computeIpma(r, { target: 'LOY', scope: 'all' });
+    expect(res.constructs.map((c) => c.name)).not.toContain('SAT x TRUST');
+    expect(res.constructs.map((c) => c.name)).toContain('SAT');
+    expect(res.indicators.every((i) => i.construct !== 'SAT x TRUST')).toBe(true);
+    expect(res.warnings.some((w) => w.includes('SAT x TRUST'))).toBe(true);
+  });
 });
 
 describe('Bootstrapping of staged and consistent models vs reference', () => {
