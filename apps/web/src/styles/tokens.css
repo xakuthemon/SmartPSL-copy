@@ -1,0 +1,118 @@
+/* Latentis design tokens — original palette (deep teal + indigo + coral accents). */
+:root {
+  --font-ui: 'IBM Plex Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, monospace;
+
+  --bg: #eef1f4;
+  --surface: #ffffff;
+  --surface-2: #f5f7f9;
+  --surface-3: #e8ecf0;
+  --border: #d5dbe2;
+  --border-strong: #b9c2cc;
+  --text: #18212c;
+  --text-muted: #5a6575;
+  --text-faint: #8a94a3;
+
+  --primary: #0b6e69;
+  --primary-hover: #08585a;
+  --primary-soft: #dcf0ed;
+  --primary-contrast: #ffffff;
+  --accent: #e4572e;
+  --focus: #3b82c4;
+
+  --construct-fill: #e1f3f0;
+  --construct-stroke: #0b6e69;
+  --construct-text: #08433f;
+  --indicator-fill: #eceefb;
+  --indicator-stroke: #4f55b3;
+  --indicator-text: #2a2f73;
+  --note-fill: #fdf0e3;
+  --note-stroke: #e2a66f;
+  --edge: #536173;
+  --edge-selected: #e4572e;
+
+  --sig: #0b6e69;
+  --nonsig: #c2364a;
+  --good-bg: #dff3e8;
+  --good-fg: #11683f;
+  --bad-bg: #fbe3e6;
+  --bad-fg: #a1233a;
+  --mid-bg: #fff1cf;
+  --mid-fg: #7a5200;
+
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.08);
+  --shadow-md: 0 6px 24px rgba(16, 24, 40, 0.16);
+  --radius: 6px;
+  --radius-sm: 4px;
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --bg: #11161c;
+    --surface: #182029;
+    --surface-2: #1d2631;
+    --surface-3: #25303d;
+    --border: #2d3a48;
+    --border-strong: #3d4c5d;
+    --text: #e6ebf0;
+    --text-muted: #a4afbd;
+    --text-faint: #75818f;
+    --primary: #35b3a8;
+    --primary-hover: #4cc6bb;
+    --primary-soft: #183d3b;
+    --primary-contrast: #0b1414;
+    --construct-fill: #173734;
+    --construct-stroke: #45c0b4;
+    --construct-text: #d4f3ef;
+    --indicator-fill: #23264a;
+    --indicator-stroke: #8d93ea;
+    --indicator-text: #dfe1fb;
+    --note-fill: #3a2c1d;
+    --note-stroke: #b98552;
+    --edge: #9aa6b5;
+    --sig: #4cc6bb;
+    --nonsig: #f07d8f;
+    --good-bg: #173a2a;
+    --good-fg: #8be0b4;
+    --bad-bg: #44202a;
+    --bad-fg: #ffb1bd;
+    --mid-bg: #3e3315;
+    --mid-fg: #f3d58c;
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme='dark'] {
+  --bg: #11161c;
+  --surface: #182029;
+  --surface-2: #1d2631;
+  --surface-3: #25303d;
+  --border: #2d3a48;
+  --border-strong: #3d4c5d;
+  --text: #e6ebf0;
+  --text-muted: #a4afbd;
+  --text-faint: #75818f;
+  --primary: #35b3a8;
+  --primary-hover: #4cc6bb;
+  --primary-soft: #183d3b;
+  --primary-contrast: #0b1414;
+  --construct-fill: #173734;
+  --construct-stroke: #45c0b4;
+  --construct-text: #d4f3ef;
+  --indicator-fill: #23264a;
+  --indicator-stroke: #8d93ea;
+  --indicator-text: #dfe1fb;
+  --note-fill: #3a2c1d;
+  --note-stroke: #b98552;
+  --edge: #9aa6b5;
+  --sig: #4cc6bb;
+  --nonsig: #f07d8f;
+  --good-bg: #173a2a;
+  --good-fg: #8be0b4;
+  --bad-bg: #44202a;
+  --bad-fg: #ffb1bd;
+  --mid-bg: #3e3315;
+  --mid-fg: #f3d58c;
+  color-scheme: dark;
+}

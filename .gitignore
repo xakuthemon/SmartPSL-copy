@@ -6,3 +6,4 @@ coverage/
 .vite/
 golden/**/comparison.*
 !golden/README.md
+packages/engine/reference-comparison.csv

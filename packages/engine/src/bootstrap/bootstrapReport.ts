@@ -4,7 +4,7 @@
  * histograms and the diagram overlay.
  */
 import type { PlsRun } from '../pls/estimate';
-import { SETTING_LABELS } from '../report/plsReport';
+import { SETTING_LABELS, buildPlsTables } from '../report/plsReport';
 import type { Cell, DiagramOverlay, Histogram, NavNode, ReportData, ResultTable } from '../report/types';
 import type { BootstrapRaw, BootstrapSettings, ParamGroup } from './bootstrap';
 import { ciLevels, formatLevel, summarizeBootstrap } from './summary';
@@ -160,10 +160,16 @@ export function buildBootstrapReport(run: PlsRun, raw: BootstrapRaw, settings: B
   tables.executionLog = { id: 'executionLog', title: 'Execution log', rows: [...log, ...warnings].map((_, i) => String(i + 1)), cols: ['Message'], data: [...log, ...warnings].map((m) => [m]) };
 
   // overlay
-  const overlay: DiagramOverlay = { constructs: {}, paths: {}, outer: {} };
+  // start from the point estimates of the original sample (R², AVE, reliability, f² ...), then add t / p values
+  const base = buildPlsTables(run, datasetName).overlay;
+  const overlay: DiagramOverlay = {
+    constructs: Object.fromEntries(Object.entries(base.constructs).map(([k, v]) => [k, { ...v }])),
+    paths: Object.fromEntries(Object.entries(base.paths).map(([k, v]) => [k, { ...v }])),
+    outer: Object.fromEntries(Object.entries(base.outer).map(([k, v]) => [k, { ...v }])),
+  };
   raw.defs.forEach((d, q) => {
     const sm = summary.params[q];
-    if (d.group === 'paths') overlay.paths[d.label] = { coef: sm.original, t: sm.t, p: sm.p, mean: sm.mean };
+    if (d.group === 'paths') overlay.paths[d.label] = { ...(overlay.paths[d.label] ?? {}), coef: sm.original, t: sm.t, p: sm.p, mean: sm.mean };
     if (d.group === 'r2') overlay.constructs[d.label] = { ...(overlay.constructs[d.label] ?? {}), r2: sm.original, tR2: sm.t, pR2: sm.p };
     if (d.group === 'loadings' || d.group === 'weights') {
       const [indicator, construct] = d.label.split(d.group === 'loadings' ? ' <- ' : ' -> ');
