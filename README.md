@@ -4,8 +4,13 @@ Browser-based workbench for structural equation modeling with partial least squa
 All data and calculations stay on your computer: the app runs entirely in the browser and stores
 projects in the browser's IndexedDB.
 
-**Status: phase 1** — data import, PLS-SEM algorithm with all standard results and quality
-criteria, bootstrapping. Later procedures are listed in the *Calculate* menu with their phase.
+**Status: phase 2** — data import, PLS-SEM algorithm with all standard results and quality
+criteria, bootstrapping, consistent PLS-SEM (PLSc) and consistent bootstrapping, moderation
+(two-stage, product indicator, orthogonalizing; two- and three-way) and quadratic effects with
+simple slope plots, higher-order constructs (repeated indicators, extended repeated indicators,
+embedded and disjoint two-stage), Gaussian copulas, importance-performance map analysis (IPMA)
+and the minimum sample size (inverse square root method). Later procedures are listed in the
+*Calculate* menu with their phase.
 
 ## Quick start
 
@@ -30,6 +35,8 @@ coded `-99`). Use *File → Import data file…* for your own CSV, TXT or XLSX f
 3. **Modeling view** (double-click a model): drag indicators from the indicator list (left,
    bottom) onto the canvas or onto a construct; draw paths with the *Connect* tool; right-click
    constructs and paths for more actions; double-click a construct to edit it.
+   Toolbar tools add moderating effects, quadratic effects and higher-order constructs (also from
+   the context menus of a construct selection or a path).
    Shortcuts: *Help → Keyboard shortcuts*.
 4. **Calculate** → choose a procedure → settings dialog → *Start calculation*.
 5. **Report**: navigation tree, matrix/list layout, bar chart, sorting, copy, export of single
@@ -40,7 +47,11 @@ coded `-99`). Use *File → Import data file…* for your own CSV, TXT or XLSX f
 ```
 packages/engine/        calculation engine, pure TypeScript, no UI code
   src/data/             import (CSV/TXT/XLSX grid), missing-value treatment, moments
-  src/pls/              PLS-SEM algorithm, structural model, quality criteria
+  src/pls/              PLS-SEM algorithm, PLSc, staged estimation pipeline, quality criteria
+  src/model/            model specification and compilation (effect terms, higher-order constructs)
+  src/copula/           Gaussian copula approach
+  src/ipma/             importance-performance map analysis
+  src/sampleSize/       minimum sample size (inverse square root method)
   src/bootstrap/        resampling, summaries, confidence intervals, report builder
   src/report/           report tables and navigation
   test/                 unit tests, reference tests, golden-file harness
@@ -65,6 +76,10 @@ npm run typecheck        # engine and web app
   for 7 scenarios (path/factor/centroid/PCA weighting, mean replacement and casewise deletion,
   sum scores, all-reflective model), descriptives, pairwise correlations and bootstrapping.
   A full comparison table is written to `packages/engine/reference-comparison.csv` (git-ignored).
+- **Phase-2 reference tests** (`tools/reference/phase2_reference.py`, fixture
+  `packages/engine/test/fixtures/reference_phase2.json`) cover PLSc, all moderation methods,
+  quadratic terms, the four HOC approaches, Gaussian copulas, IPMA and bootstraps of staged and
+  consistent models; table in `packages/engine/phase2-comparison.csv` (git-ignored).
 - **Golden tests** compare every number of SmartPLS 4 Excel exports placed in
   `golden/<case>/` with our report. Format and tolerances: [golden/README.md](golden/README.md).
 
@@ -72,6 +87,7 @@ To regenerate the reference fixture (needs Python 3 with NumPy and SciPy):
 
 ```bash
 python3 -I tools/reference/pls_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference.json
+python3 -I tools/reference/phase2_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase2.json
 ```
 
 ## Numerical decisions

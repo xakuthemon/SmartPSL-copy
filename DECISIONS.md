@@ -76,6 +76,68 @@ specification states · **design** – our own product decision (no numerical ef
 | U2 | Arrow thickness | Path arrows: 1.4 + 5·min(1, \|path coefficient\|) px; outer arrows scale with \|loading\| or \|weight\|. The spec says "effect size": we use \|coefficient\| because it is shown for every run; f² is the alternative. | [VERIFY] |
 | U3 | Arrow colour | Only for bootstrapping results: p < α teal (solid), p ≥ α red (dashed). | design |
 | U4 | Results on the diagram | Kept while only the layout changes; cleared when the model content changes. Reports keep a snapshot of the model used. | design |
-| U5 | Calculate menu | Lists every procedure of sections 3–13 grouped by topic; procedures of later phases are visible but disabled with their phase number. Confirmatory composite analysis is not assigned to a phase in the spec; shown as "planned". | [VERIFY] CCA phase |
+| U5 | Calculate menu | Lists every procedure of sections 3–13 grouped by topic; procedures of later phases are visible but disabled with their phase number. Confirmatory composite analysis is not assigned to a phase in the spec; shown as "planned". Phase 2 enables PLSc, consistent bootstrapping, Gaussian copulas, IPMA and the minimum sample size; consistent bootstrapping was listed as phase 4 before and is delivered with PLSc. | [VERIFY] CCA phase |
 | U6 | Storage | Everything stays in the browser (IndexedDB); projects can be exported/imported as `*.latentis.json`. | design |
 | U7 | Settings memory | Last calculation settings are stored per model. | spec |
+| U8 | Effect and HOC tools | Toolbar: *Moderating effect*, *Quadratic effect*, *Gaussian copula* (opens the calculation), *Higher-order construct* (from the selected constructs). Right-click a construct selection → *Create higher-order construct*; right-click a path → *Add moderating effect* / *Add quadratic effect*. Effect terms are drawn as small rounded nodes, HOCs with a double outline. | design |
+| U9 | Main effects of a moderator | The effect dialog adds the missing paths X → Y and M → Y (checkbox, on by default); the model check warns when a term lacks a main effect. The HOC dialog moves the structural paths of the selected LOCs to the new HOC (checkbox, on by default). | design |
+| U10 | Simple slope plot | Lines for M = −1 SD, mean, +1 SD over X from −1 to +1 SD, predicted Y in the standardized metric with the intercept of the raw product term (see M6). | [VERIFY] axis range |
+| U11 | IPMA map | x = unstandardized total effect, y = performance; dashed lines at the mean importance and mean performance of the points shown; constructs / indicators toggle. | [VERIFY] mean lines |
+
+## 6. Consistent PLS (PLSc)
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| C1 | Correction | Dijkstra & Henseler (2015). From the final Mode A weights w (scaled so that w′Sw = 1): c² = w′(S − diag S)w / w′(ww′ − diag ww′)w, consistent loadings λ = c·w, ρA = (w′w)²c², construct correlations r_ij / √(ρA,i·ρA,j); paths by OLS on the disattenuated correlations. Formative and single-item constructs: ρA = 1, no correction. | spec |
+| C2 | Initial calculation | Option *Model as specified* (**default**) or *Connect all constructs*. With connect-all, every pair of constructs without a path gets the inner weight corr(i, j) (sign for centroid) in addition to the chosen scheme for the drawn paths. | [VERIFY] default; [VERIFY] connect-all inner weights |
+| C3 | Results that stay composite-based | Outer weights, construct scores, cross loadings, outer residuals, HTMT, outer VIF. Cronbach's α from the data. ρC and AVE from the consistent loadings; R², f², fit (SRMR, d_ULS, d_G) and rms_theta from consistent loadings and disattenuated correlations. | [VERIFY] |
+| C4 | Consistent bootstrapping | Every subsample is estimated with PLSc (same correction, same initial calculation option). | spec |
+
+## 7. Moderation and quadratic effects
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| M1 | Methods | Two-stage (**default**), product indicator, orthogonalizing. Two-way and three-way interactions (2 or 3 constituents); quadratic = product of a construct with itself. | spec |
+| M2 | Two-stage | Stage 1 estimates the main-effects model (all terms removed, all other paths kept). The term is the product of the standardized stage-1 scores of its constituents; it enters stage 2 as a single-indicator construct while X, M and every other construct are re-estimated from their own indicators. | spec; [VERIFY] stage-2 re-estimation of X and M |
+| M3 | Two-stage product term metric | Option *unstandardized* (**default**): the coefficient of the term is reported for the raw product of the standardized scores, b = b*/SD(product), where b* is the coefficient of the standardized term; *standardized* reports b*. Path coefficients, total and indirect effects use b; R², f² and the inner model residuals come from the standardized estimation. | spec (default); [VERIFY] effects that use b vs b* |
+| M4 | Product indicators | All pairwise (three-way: all triple) products of the constituents' indicators; quadratic uses each unordered pair once. Indicators are standardized (**default**), mean-centered or left unstandardized before multiplication. | [VERIFY] default treatment |
+| M5 | Orthogonalizing | Each product indicator is replaced by its OLS residual on all indicators of the constituents (Little et al. 2006). | [VERIFY] regressor set |
+| M6 | Simple slopes | ŷ = a + b_X·X + b_M·M + b_XM·X·M with X, M standardized; for two-stage terms b_XM is the raw-product coefficient and a = −b_XM·mean(X·M); for the other methods the standardized term coefficient is used. | [VERIFY] |
+| M7 | Moderator main effect | The engine does not add M → Y; the UI adds it (U9) and the model check warns when it is missing. | spec |
+
+## 8. Higher-order constructs
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| H1 | Approaches | Repeated indicators (**default**), extended repeated indicators (the HOC's antecedents also get paths to every LOC), embedded two-stage (stage 1: repeated-indicator model; stage 2: HOC measured by the LOC scores, LOCs leave the model), disjoint two-stage (stage 1: LOCs in place of the HOC; stage 2 as embedded). | spec; [VERIFY] default |
+| H2 | HOC types | Mode of the LOCs × mode of the HOC covers reflective-reflective, reflective-formative, formative-reflective and formative-formative. Mode A HOC: HOC → LOC; Mode B HOC: LOC → HOC. | spec |
+| H3 | HOC–LOC relations | Reported in *Higher-order construct relations*: path coefficients for (extended) repeated indicators; stage-2 outer loadings (Mode A) or outer weights (Mode B) for the two-stage approaches. | spec |
+| H4 | Repeated indicators | An indicator used by several LOCs appears once in the HOC. | [VERIFY] |
+
+## 9. Gaussian copulas
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| G1 | Copula term | Φ⁻¹(rank / (n + 1)) of the standardized construct score; ties get the highest rank. | spec (formula); [VERIFY] ties |
+| G2 | Models | For each selected dependent variable (default: every endogenous construct): the model without copulas plus every combination of copula terms of its predictors (up to 5 predictors; above 5: each single copula and all copulas together). OLS with intercept on the PLS-SEM construct scores. | spec; [VERIFY] cap |
+| G3 | Normality pre-test | Cramér–von Mises (D7) on each predictor's scores; a warning names predictors whose scores do not deviate from normality (weakly identified copula). | spec |
+| G4 | Inference | Bootstrapping of the whole procedure (PLS-SEM scores and the copula regressions in every subsample); same statistics and intervals as B3–B5. The adjusted estimator of Liengaard et al. (2025) is not implemented. | spec; [VERIFY] |
+| G5 | Bollen–Stine | Not available for copula runs and for staged models (terms, two-stage HOCs); a note is shown. | design |
+
+## 10. Importance-performance map analysis (IPMA)
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| I1 | Rescaling | x_R = (x − min)/(max − min)·100 with the indicator's scale min/max (D9; default observed range of the prepared data). Values outside the range give a warning. | spec |
+| I2 | Rescaled weights | w̃ = (w / SD(x_R)) normalized to sum 1 per construct; negative rescaled weights give a warning. Performance = Σ w̃·mean(x_R). | spec; [VERIFY] SD of the rescaled indicator |
+| I3 | Importance | Unstandardized total effect on the target: B_u[i][j] = B_std[i][j]·SD(Y_j)/SD(Y_i), where SD of a rescaled construct = 1/\|Σ w/SD(x_R)\|. Indicator importance = w̃ × construct importance. | spec |
+| I4 | Constructs | *All predecessors* of the target (**default**) or *direct predecessors*. Effect terms are left out of the map (no 0–100 scale); a warning names them. | [VERIFY] |
+| I5 | PLSc models | IPMA always runs on the PLS-SEM estimates (composite weights). | [VERIFY] |
+
+## 11. Minimum sample size
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| S1 | Method | Inverse square root method (Kock & Hadaya 2018): N_min = ceil(((z(1 − α) + z(power)) / \|β_min\|)²) with the z sum rounded to 3 decimals (2.486 for α = 5 %, power 80 %). Defaults \|β_min\| = 0.2, α = 5 %, power = 80 %, one-tailed; two-tailed uses z(1 − α/2). | spec; [VERIFY] rounding of the z sum |
+| S2 | Table | N_min for \|β_min\| = 0.05 … 0.50 and α = 1 %, 5 %, 10 %. | design |
+

@@ -33,6 +33,42 @@ function spread(ys: number[], gap: number): number[] {
   return out;
 }
 
+interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/**
+ * Greedy label placement: each label takes the first of four positions around its point that
+ * stays inside the plot and clears every point and every label placed before it; labels that do
+ * not fit are dropped (the tooltip still names the point).
+ */
+function placeLabels(pts: { x: number; y: number; text: string }[], plot: Box, reserved: Box[]): ({ x: number; y: number; anchor: 'start' | 'end' } | null)[] {
+  const taken: Box[] = [...reserved, ...pts.map((p) => ({ x0: p.x - 6, y0: p.y - 6, x1: p.x + 6, y1: p.y + 6 }))];
+  const spots: [number, number, 'start' | 'end'][] = [
+    [9, -6, 'start'],
+    [9, 14, 'start'],
+    [-9, -6, 'end'],
+    [-9, 14, 'end'],
+  ];
+  return pts.map((p) => {
+    const w = p.text.length * 6.3 + 2;
+    for (const [dx, dy, anchor] of spots) {
+      const x = p.x + dx;
+      const y = p.y + dy;
+      const box = { x0: anchor === 'start' ? x : x - w, x1: anchor === 'start' ? x + w : x, y0: y - 10, y1: y + 2 };
+      if (box.x0 < plot.x0 || box.x1 > plot.x1 || box.y0 < plot.y0 || box.y1 > plot.y1) continue;
+      if (taken.some((b) => overlaps(b, box))) continue;
+      taken.push(box);
+      return { x, y, anchor };
+    }
+    return null;
+  });
+}
+
 const LEVELS = [
   { m: -1, label: 'Moderator at −1 SD', short: '−1 SD', cls: 'slope-1' },
   { m: 0, label: 'Moderator at mean', short: 'Mean', cls: 'slope-2' },
@@ -190,6 +226,19 @@ function IpmaChart({ points, target, kind, decimals }: { points: IpmaPoint[]; ta
   const mImp = imps.reduce((a, b) => a + b, 0) / imps.length;
   const mPerf = perfs.reduce((a, b) => a + b, 0) / perfs.length;
   const hp = hover !== null ? points[hover] : null;
+  const notes: Box[] = [
+    { x0: px(mImp), y0: pad.t, x1: px(mImp) + 100, y1: pad.t + 13 },
+    { x0: W - pad.r - 110, y0: py(mPerf) - 16, x1: W - pad.r, y1: py(mPerf) - 2 },
+  ];
+  // larger effects first: they keep their labels when space runs out
+  const order = points.map((_, i) => i).sort((a, b) => points[b].importance - points[a].importance);
+  const placedSorted = placeLabels(
+    order.map((i) => ({ x: px(points[i].importance), y: py(points[i].performance), text: points[i].label })),
+    { x0: pad.l, y0: pad.t, x1: W - pad.r, y1: H - pad.b },
+    notes,
+  );
+  const placed: ReturnType<typeof placeLabels> = [];
+  order.forEach((i, k) => (placed[i] = placedSorted[k]));
   return (
     <div className="chart-box">
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Importance-performance map of ${kind} for ${target}`} className="chart">
@@ -226,9 +275,11 @@ function IpmaChart({ points, target, kind, decimals }: { points: IpmaPoint[]; ta
           <g key={p.label} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
             <circle className="ipma-hit" cx={px(p.importance)} cy={py(p.performance)} r={12} />
             <circle className={`ipma-point ${hover === i ? 'on' : ''}`} cx={px(p.importance)} cy={py(p.performance)} r={5} />
-            <text x={px(p.importance) + 9} y={py(p.performance) - 7} className="ipma-label">
-              {p.label}
-            </text>
+            {placed[i] && (
+              <text x={placed[i]!.x} y={placed[i]!.y} textAnchor={placed[i]!.anchor} className="ipma-label">
+                {p.label}
+              </text>
+            )}
           </g>
         ))}
       </svg>
