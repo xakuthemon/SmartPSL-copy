@@ -18,3 +18,6 @@ export * from './pls/consistent';
 export * from './pls/pipeline';
 export * from './model/compile';
 export * from './copula/copula';
+export * from './ipma/ipma';
+export * from './ipma/ipmaReport';
+export * from './sampleSize/sampleSize';
