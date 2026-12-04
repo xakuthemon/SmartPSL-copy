@@ -92,7 +92,19 @@ export type ProcedureId =
   | 'nca'
   | 'cta'
   | 'fimix'
-  | 'pos';
+  | 'pos'
+  | 'regression'
+  | 'regressionBoot'
+  | 'logistic'
+  | 'logisticBoot'
+  | 'process'
+  | 'gsca'
+  | 'gscaBoot'
+  | 'pca'
+  | 'cbsem'
+  | 'cbsemBoot'
+  | 'cbsemInvariance'
+  | 'cbsemCompare';
 
 /** Simple slope analysis of a two-way interaction (Y on X at moderator M = -1 SD, mean, +1 SD). */
 export interface SimpleSlope {
