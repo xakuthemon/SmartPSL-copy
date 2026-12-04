@@ -9,3 +9,4 @@ golden/**/comparison.*
 packages/engine/reference-comparison.csv
 __pycache__/
 packages/engine/phase2-comparison.csv
+packages/engine/phase3-comparison.csv

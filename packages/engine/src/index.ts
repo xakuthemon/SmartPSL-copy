@@ -21,3 +21,6 @@ export * from './copula/copula';
 export * from './ipma/ipma';
 export * from './ipma/ipmaReport';
 export * from './sampleSize/sampleSize';
+export * from './predict/predict';
+export * from './predict/modelComparison';
+export * from './predict/predictReport';

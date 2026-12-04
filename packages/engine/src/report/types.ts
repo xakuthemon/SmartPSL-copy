@@ -14,6 +14,7 @@ export type ThresholdRule =
   | 'f2' // 0.02 / 0.15 / 0.35
   | 'pvalue' // < alpha
   | 'srmr' // < 0.08
+  | 'q2' // Q²predict > 0
   | 'none';
 
 export interface MatrixSpec {
@@ -58,6 +59,9 @@ export interface Histogram {
   min: number;
   max: number;
   counts: number[];
+  /** Legend of the bars and of the reference line (default: bootstrap distribution / original estimate). */
+  barsLabel?: string;
+  lineLabel?: string;
 }
 
 export interface DiagramOverlay {
@@ -69,7 +73,7 @@ export interface DiagramOverlay {
   outer: Record<string, Record<string, number>>;
 }
 
-export type ProcedureId = 'pls' | 'plsc' | 'bootstrap' | 'cbootstrap' | 'copula' | 'ipma' | 'sampleSize';
+export type ProcedureId = 'pls' | 'plsc' | 'bootstrap' | 'cbootstrap' | 'copula' | 'ipma' | 'sampleSize' | 'predict' | 'cvpat' | 'modelComparison';
 
 /** Simple slope analysis of a two-way interaction (Y on X at moderator M = -1 SD, mean, +1 SD). */
 export interface SimpleSlope {
