@@ -7,6 +7,9 @@ import { compileRule, groupRows, parsedDataset } from '../data/datasets';
 import { uid } from '../util/id';
 import { Dialog } from './Dialog';
 import { CalcDialog } from './CalcDialog';
+import { MethodCalcDialog } from './MethodCalcDialog';
+import { isMethodProcedure } from '../calc/procedures';
+import { MODEL_TYPE_HINT, MODEL_TYPE_LABEL, type ModelType } from '../state/types';
 import { EffectDialog, HocDialog, HocFields, TermFields } from './ModelElementDialogs';
 import { IssueList } from './IssueList';
 
@@ -46,6 +49,57 @@ function PromptDialog({ d }: { d: Extract<DialogState, { kind: 'prompt' }> }) {
           onKeyDown={(e) => e.key === 'Enter' && v.trim() && ok()}
         />
       </label>
+    </Dialog>
+  );
+}
+
+function NewModelDialog({ d }: { d: Extract<DialogState, { kind: 'newModel' }> }) {
+  const close = useApp((s) => s.closeDialog);
+  const [name, setName] = useState('Model');
+  const [type, setType] = useState<ModelType>('pls');
+  const ok = () => {
+    if (!name.trim()) return;
+    close();
+    const s = useApp.getState();
+    const id = s.createModel(d.projectId, name.trim(), d.datasetId, type);
+    s.openTab('model', id, d.projectId);
+  };
+  return (
+    <Dialog
+      small
+      title="New model"
+      icon={<Pencil />}
+      onClose={close}
+      footer={
+        <>
+          <span className="spacer" />
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" disabled={!name.trim()} onClick={ok}>
+            OK
+          </button>
+        </>
+      }
+    >
+      <label className="col" style={{ gap: 4 }}>
+        <span className="muted">Model name</span>
+        <input className="input" autoFocus value={name} onFocus={(e) => e.currentTarget.select()} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && ok()} />
+      </label>
+      <div className="col" style={{ gap: 6, marginTop: 12 }}>
+        <span className="muted">Model type</span>
+        {(Object.keys(MODEL_TYPE_LABEL) as ModelType[]).map((t) => (
+          <label key={t} className="type-option">
+            <input type="radio" name="modelType" checked={type === t} onChange={() => setType(t)} />
+            <span>
+              <b>{MODEL_TYPE_LABEL[t]}</b>
+              <span className="faint" style={{ display: 'block', fontSize: 12 }}>
+                {MODEL_TYPE_HINT[t]}
+              </span>
+            </span>
+          </label>
+        ))}
+      </div>
     </Dialog>
   );
 }
@@ -405,7 +459,13 @@ export function DialogHost() {
   if (!d) return null;
   switch (d.kind) {
     case 'calc':
-      return <CalcDialog key={`${d.procedure}-${d.modelId}`} procedure={d.procedure} modelId={d.modelId} />;
+      return isMethodProcedure(d.procedure) ? (
+        <MethodCalcDialog key={`${d.procedure}-${d.modelId}`} procedure={d.procedure} modelId={d.modelId} />
+      ) : (
+        <CalcDialog key={`${d.procedure}-${d.modelId}`} procedure={d.procedure} modelId={d.modelId} />
+      );
+    case 'newModel':
+      return <NewModelDialog d={d} />;
     case 'progress':
       return <ProgressDialog d={d} />;
     case 'prompt':

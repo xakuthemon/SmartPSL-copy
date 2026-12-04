@@ -1,5 +1,5 @@
 import { checkModel, type ModelIssue, type ModelSpec } from '@latentis/engine';
-import type { DatasetItem, ModelContent } from '../state/types';
+import { modelTypeOf, type DatasetItem, type ModelContent, type ModelType } from '../state/types';
 import { parsedDataset } from '../data/datasets';
 
 /** UI model -> engine model specification (constructs referenced by name). */
@@ -25,18 +25,37 @@ export function toModelSpec(m: ModelContent): ModelSpec {
   };
 }
 
+/** Checks that depend on the model type. */
+function typeIssues(m: ModelContent & { type?: ModelType }): ModelIssue[] {
+  const type = modelTypeOf(m);
+  const out: ModelIssue[] = [];
+  const hocs = m.constructs.filter((c) => c.kind === 'hoc');
+  if ((type === 'regression' || type === 'process') && hocs.length)
+    out.push({ level: 'error', code: 'type-hoc', message: `Higher-order constructs (${hocs.map((c) => c.name).join(', ')}) are only available in PLS-SEM and CB-SEM models.` });
+  if (type === 'cbsem')
+    for (const c of m.constructs)
+      if ((c.kind ?? 'standard') === 'standard' && c.mode === 'B' && c.indicators.length > 1)
+        out.push({ level: 'error', code: 'type-formative', message: `CB-SEM: "${c.name}" is formative (Mode B). Latent variables of CB-SEM models are measured reflectively; switch it to Mode A.`, element: c.name });
+  return out;
+}
+
 /** Model check before a run (construct without indicators, unconnected constructs, missing values, mode problems ...). */
-export function validate(m: ModelContent, dataset: DatasetItem | null): ModelIssue[] {
+export function validate(m: ModelContent & { type?: ModelType }, dataset: DatasetItem | null): ModelIssue[] {
   if (!dataset) return [{ level: 'error', code: 'no-data', message: 'The model is not linked to a dataset. Select a dataset in the model properties.' }];
   const parsed = parsedDataset(dataset);
   const missingByColumn: Record<string, number> = {};
   parsed.names.forEach((n, i) => (missingByColumn[n] = parsed.missing[i] + parsed.nonNumeric[i]));
-  const issues = checkModel(toModelSpec(m), { datasetColumns: parsed.names, missingByColumn, n: parsed.n });
+  const type = modelTypeOf(m);
+  const issues = [
+    ...typeIssues(m),
+    // PLS-specific measurement checks (formative blocks) do not apply to score-based models
+    ...checkModel(toModelSpec(m), { datasetColumns: parsed.names, missingByColumn, n: parsed.n }).filter((i) => !(type !== 'pls' && i.level === 'warning' && /formative|Mode B/i.test(i.message))),
+  ];
   const nonNum = m.constructs.flatMap((c) => c.indicators).filter((i) => parsed.nonNumeric[parsed.names.indexOf(i)] > 0);
   if (nonNum.length)
     issues.push({ level: 'warning', code: 'non-numeric', message: `Non-numeric cells in ${[...new Set(nonNum)].join(', ')} are treated as missing values.` });
   for (const c of m.constructs) {
-    if ((c.kind ?? 'standard') === 'standard' && c.mode === 'B' && c.indicators.length > 1) {
+    if (type === 'pls' && (c.kind ?? 'standard') === 'standard' && c.mode === 'B' && c.indicators.length > 1) {
       // formative block with perfectly collinear indicators cannot be estimated
       const cols = c.indicators.map((i) => parsed.columns[parsed.names.indexOf(i)]).filter(Boolean);
       for (let a = 0; a < cols.length; a++)

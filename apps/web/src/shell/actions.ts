@@ -55,13 +55,10 @@ export function newProject(): void {
   prompt('New project', 'Project name', 'New project', (name) => useApp.getState().createProject(name));
 }
 
+/** New model dialog: name and model type (PLS-SEM, CB-SEM, regression, PROCESS). */
 export function newModel(projectId?: string, datasetId?: string): void {
   const pid = projectId ?? ensureProject();
-  prompt('New model', 'Model name', 'Model', (name) => {
-    const s = useApp.getState();
-    const id = s.createModel(pid, name, datasetId);
-    s.openTab('model', id, pid);
-  });
+  useApp.getState().openDialog({ kind: 'newModel', projectId: pid, datasetId });
 }
 
 export async function importDataFiles(projectId?: string): Promise<void> {

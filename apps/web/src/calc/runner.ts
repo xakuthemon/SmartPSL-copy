@@ -1,4 +1,26 @@
 import {
+  buildGscaBootstrapReport,
+  buildGscaReport,
+  buildLogisticBootstrapReport,
+  buildLogisticReport,
+  buildPathModel,
+  buildPcaReport,
+  buildProcessReport,
+  buildRegressionBootstrapReport,
+  buildRegressionReport,
+  estimateLogistic,
+  estimatePathModel,
+  gscaParamPlan,
+  logisticParamPlan,
+  prepareLogistic,
+  processModel,
+  regressionParamPlan,
+  runGsca,
+  runGscaSamples,
+  runLogisticSamples,
+  runPca,
+  runProcessSamples,
+  runRegressionSamples,
   buildCtaReport,
   buildFimixReport,
   buildNcaReport,
@@ -71,7 +93,7 @@ import { uid } from '../util/id';
 import { groupRows, parsedDataset } from '../data/datasets';
 import { toModelSpec, validate } from './modelSpec';
 import { CancelledError, runBootstrapPool, runPermutationPool } from './pool';
-import { isConsistent, isCrossValidation, isGroupAnalysis, PROCEDURE_LABEL, usesBootstrap } from './procedures';
+import { isConsistent, isCrossValidation, isGroupAnalysis, isMethodBootstrap, PROCEDURE_LABEL, usesBootstrap } from './procedures';
 
 function context(modelId: string) {
   const s = useApp.getState();
@@ -135,7 +157,7 @@ function makeReport(model: ModelItem, projectId: string, procedure: ProcedureId,
     procedure,
     createdAt: new Date().toISOString(),
     modelVersion: model.version,
-    modelSnapshot: JSON.parse(JSON.stringify({ name: model.name, constructs: model.constructs, paths: model.paths, notes: model.notes })),
+    modelSnapshot: JSON.parse(JSON.stringify({ name: model.name, type: model.type, constructs: model.constructs, paths: model.paths, notes: model.notes })),
     datasetName,
     data,
   };
@@ -495,8 +517,165 @@ export async function calculatePos(modelId: string, settings: CalcSettings, onPr
   return rep;
 }
 
+// ---------------------------------------------------------------- regression, PROCESS, GSCA, PCA
+
+/** Observed-variable path model on equal-weight construct scores. */
+function pathModelOf(model: ModelItem, dataset: DatasetItem, settings: CalcSettings, process = false) {
+  const m = process ? settings.process : settings.regression;
+  return buildPathModel({ data: parsedDataset(dataset), model: toModelSpec(model), missing: settings.missing === 'pairwise' ? 'mean' : settings.missing, metric: m.metric, composite: m.composite });
+}
+
+const methodMissing = (settings: CalcSettings) => (settings.missing === 'pairwise' ? 'mean' : settings.missing);
+
+function finish(model: ModelItem, projectId: string, procedure: ProcedureId, name: string, datasetName: string, data: ReportItem['data']): ReportItem {
+  const rep = makeReport(model, projectId, procedure, name, datasetName, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
+const bootSettings = (settings: CalcSettings) => ({ subsamples: settings.bootstrap.subsamples, alpha: settings.bootstrap.alpha, testType: settings.bootstrap.testType, seed: seedOf(settings.bootstrap) });
+
+/** OLS regression of every endogenous construct on its predecessors. */
+export async function calculateRegression(modelId: string, settings: CalcSettings): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  await yieldToUi();
+  const pm = pathModelOf(model, dataset, settings);
+  const est = estimatePathModel(pm, { hc: settings.regression.hc, alpha: settings.regression.alpha });
+  const data = buildRegressionReport(pm, est, settings.regression, `${model.name} — ${PROCEDURE_LABEL.regression}`, dataset.name);
+  return finish(model, project.id, 'regression', `${model.name} (${PROCEDURE_LABEL.regression})`, dataset.name, data);
+}
+
+export async function calculateRegressionBoot(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  await yieldToUi();
+  const pm = pathModelOf(model, dataset, settings);
+  const est = estimatePathModel(pm, { hc: settings.regression.hc, alpha: settings.regression.alpha });
+  const plan = regressionParamPlan(pm);
+  const bs = bootSettings(settings);
+  const values = new Float64Array(bs.subsamples * plan.defs.length);
+  let failed = 0;
+  await chunked(bs.subsamples, 250, (a, b) => (failed += runRegressionSamples(pm, plan, bs.seed, a, b, values)), onProgress, 'Bootstrap subsamples', signal);
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const data = buildRegressionBootstrapReport(pm, est, plan, values, failed, bs, `${model.name} — ${PROCEDURE_LABEL.regressionBoot}`, dataset.name, performance.now() - t0);
+  return finish(model, project.id, 'regressionBoot', `${model.name} (${PROCEDURE_LABEL.regressionBoot})`, dataset.name, data);
+}
+
+function logisticModel(model: ModelItem, dataset: DatasetItem, settings: CalcSettings) {
+  const pm = pathModelOf(model, dataset, settings);
+  return prepareLogistic(pm);
+}
+
+export async function calculateLogistic(modelId: string, settings: CalcSettings): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  await yieldToUi();
+  const lm = logisticModel(model, dataset, settings);
+  const eqs = estimateLogistic(lm, settings.logistic);
+  const data = buildLogisticReport(lm, eqs, settings.logistic, `${model.name} — ${PROCEDURE_LABEL.logistic}`, dataset.name);
+  return finish(model, project.id, 'logistic', `${model.name} (${PROCEDURE_LABEL.logistic})`, dataset.name, data);
+}
+
+export async function calculateLogisticBoot(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  await yieldToUi();
+  const lm = logisticModel(model, dataset, settings);
+  const eqs = estimateLogistic(lm, settings.logistic);
+  const P = logisticParamPlan(lm).length;
+  const bs = bootSettings(settings);
+  const values = new Float64Array(bs.subsamples * P);
+  let failed = 0;
+  await chunked(bs.subsamples, 100, (a, b) => (failed += runLogisticSamples(lm, settings.logistic, P, bs.seed, a, b, values)), onProgress, 'Bootstrap subsamples', signal);
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const data = buildLogisticBootstrapReport(lm, eqs, values, failed, bs, settings.logistic, `${model.name} — ${PROCEDURE_LABEL.logisticBoot}`, dataset.name, performance.now() - t0);
+  return finish(model, project.id, 'logisticBoot', `${model.name} (${PROCEDURE_LABEL.logisticBoot})`, dataset.name, data);
+}
+
+/** PROCESS: OLS path model with bootstrap intervals of (conditional) indirect effects. */
+export async function calculateProcess(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  await yieldToUi();
+  const pm = pathModelOf(model, dataset, settings, true);
+  const { seedMode, metric, composite, ...ps } = settings.process;
+  const s = { ...ps, seed: seedOf(settings.process) };
+  const est = estimatePathModel(pm, { hc: s.hc, alpha: s.alpha });
+  const info = processModel(pm, est, s);
+  const Q = info.quantities.length;
+  const values = new Float64Array(s.bootstrap * Q);
+  let failed = 0;
+  if (s.bootstrap > 0) await chunked(s.bootstrap, 250, (a, b) => (failed += runProcessSamples(pm, info, s.seed, a, b, values)), onProgress, 'Bootstrap samples', signal);
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const data = buildProcessReport(pm, est, s, values, failed, `${model.name} — ${PROCEDURE_LABEL.process}`, dataset.name, performance.now() - t0);
+  return finish(model, project.id, 'process', `${model.name} (${PROCEDURE_LABEL.process})`, dataset.name, data);
+}
+
+const gscaRun = (model: ModelItem, dataset: DatasetItem, settings: CalcSettings) =>
+  runGsca({ data: parsedDataset(dataset), model: toModelSpec(model), missing: methodMissing(settings), settings: settings.gsca });
+
+export async function calculateGsca(modelId: string, settings: CalcSettings): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  await yieldToUi();
+  const run = gscaRun(model, dataset, settings);
+  const data = buildGscaReport(run, `${model.name} — GSCA`, dataset.name);
+  return finish(model, project.id, 'gsca', `${model.name} (GSCA)`, dataset.name, data);
+}
+
+export async function calculateGscaBoot(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  await yieldToUi();
+  const run = gscaRun(model, dataset, settings);
+  const plan = gscaParamPlan(run);
+  const bs = bootSettings(settings);
+  const values = new Float64Array(bs.subsamples * plan.defs.length);
+  let failed = 0;
+  await chunked(bs.subsamples, 50, (a, b) => (failed += runGscaSamples(run, plan, bs.seed, a, b, values)), onProgress, 'Bootstrap subsamples', signal);
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const data = buildGscaBootstrapReport(run, plan, values, failed, bs, `${model.name} — ${PROCEDURE_LABEL.gscaBoot}`, dataset.name, performance.now() - t0);
+  return finish(model, project.id, 'gscaBoot', `${model.name} (${PROCEDURE_LABEL.gscaBoot})`, dataset.name, data);
+}
+
+/** PCA of all indicators of the model's constructs. */
+export async function calculatePca(modelId: string, settings: CalcSettings): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  await yieldToUi();
+  const indicators = [...new Set(model.constructs.flatMap((c) => c.indicators))];
+  const run = runPca(parsedDataset(dataset), indicators, methodMissing(settings), settings.pca);
+  const data = buildPcaReport(run, `${model.name} — ${PROCEDURE_LABEL.pca}`, dataset.name);
+  return finish(model, project.id, 'pca', `${model.name} (PCA)`, dataset.name, data);
+}
+
 function dispatch(procedure: ProcedureId, modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
   switch (procedure) {
+    case 'regression':
+      return calculateRegression(modelId, settings);
+    case 'regressionBoot':
+      return calculateRegressionBoot(modelId, settings, onProgress, signal);
+    case 'logistic':
+      return calculateLogistic(modelId, settings);
+    case 'logisticBoot':
+      return calculateLogisticBoot(modelId, settings, onProgress, signal);
+    case 'process':
+      return calculateProcess(modelId, settings, onProgress, signal);
+    case 'gsca':
+      return calculateGsca(modelId, settings);
+    case 'gscaBoot':
+      return calculateGscaBoot(modelId, settings, onProgress, signal);
+    case 'pca':
+      return calculatePca(modelId, settings);
     case 'bootstrap':
     case 'cbootstrap':
     case 'copula':
@@ -554,8 +733,12 @@ export async function startCalculation(procedure: ProcedureId, modelId: string, 
               ? Math.max(1, settings.nca.permutations)
               : procedure === 'fimix'
                 ? settings.fimix.repetitions
-                : 1,
-    phase: boot ? 'Preparing' : cv ? 'Preparing data' : groups ? 'Estimating the groups' : 'Estimating',
+                : procedure === 'process'
+                  ? Math.max(1, settings.process.bootstrap)
+                  : isMethodBootstrap(procedure)
+                    ? settings.bootstrap.subsamples
+                    : 1,
+    phase: boot || isMethodBootstrap(procedure) ? 'Preparing' : cv ? 'Preparing data' : groups ? 'Estimating the groups' : 'Estimating',
     onCancel: () => controller.abort(),
   });
   let lastUpdate = 0;

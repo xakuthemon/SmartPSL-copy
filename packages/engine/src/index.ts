@@ -46,3 +46,4 @@ export * from './gsca/gsca';
 export * from './gsca/gscaReport';
 export * from './pca/pca';
 export * from './pca/pcaReport';
+export * from './cbsem/settings';

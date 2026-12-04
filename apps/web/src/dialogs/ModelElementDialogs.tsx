@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { Layers, Merge, SquareFunction } from 'lucide-react';
 import type { HocApproach, IndicatorTreatment, InteractionMethod, TermMetric } from '@latentis/engine';
 import { findModel, useApp, type DialogState } from '../state/store';
-import type { ModelItem, UIConstruct } from '../state/types';
+import { modelTypeOf, type ModelItem, type UIConstruct } from '../state/types';
 import { uid } from '../util/id';
 import { addPath, uniqueConstructName } from '../views/model/ops';
 import { Dialog } from './Dialog';
@@ -198,7 +198,15 @@ export function EffectDialog({ d }: { d: Extract<DialogState, { kind: 'effect' }
             <label>Name</label>
             <input className="input" value={customName ?? autoName} onChange={(e) => setCustomName(e.target.value)} />
           </div>
-          <TermFields c={term} onChange={(p) => setTerm((t) => ({ ...t, ...p }))} />
+          {modelTypeOf(model) === 'pls' ? (
+            <TermFields c={term} onChange={(p) => setTerm((t) => ({ ...t, ...p }))} />
+          ) : (
+            <p className="hint" style={{ margin: '0 0 8px' }}>
+              {modelTypeOf(model) === 'cbsem'
+                ? 'CB-SEM: the latent interaction is measured by all products of the double-mean-centered indicators of its constructs (unconstrained product indicator approach).'
+                : 'The term is the product of the construct scores in the data metric chosen in the calculation settings (mean-centered or standardized scores give interpretable main effects).'}
+            </p>
+          )}
           <div className="field">
             <label>Main effects</label>
             <label className="check">

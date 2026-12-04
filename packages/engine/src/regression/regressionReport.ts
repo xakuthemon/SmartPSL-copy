@@ -6,7 +6,7 @@ import { drawIndices } from '../bootstrap/bootstrap';
 import type { TestType } from '../bootstrap/bootstrap';
 import { SETTING_LABELS } from '../report/plsReport';
 import { logTable, resampleGroupTables, settingTable, summarizeResample, type ResampleDef, type ResampleRaw } from '../report/resampleTables';
-import type { Cell, DiagramOverlay, NavNode, ReportData, ResultTable } from '../report/types';
+import type { Cell, DiagramOverlay, NavNode, ReportData, ResultTable, SimpleSlope } from '../report/types';
 import { formatLevel } from '../bootstrap/summary';
 import { binaryCoding, logisticFit, type LogisticResult } from './logistic';
 import { olsFit, type HcType } from './ols';
@@ -53,6 +53,42 @@ export const METRIC_LABEL: Record<ScoreMetric, string> = { unstandardized: 'Unst
 const HC_LABEL: Record<HcType, string> = { none: 'Ordinary (homoskedastic)', HC0: 'HC0 (White)', HC1: 'HC1', HC2: 'HC2', HC3: 'HC3', HC4: 'HC4' };
 
 const names = (pm: PathModel) => pm.vars.map((v) => v.name);
+
+/**
+ * Simple slopes of the two-way interactions in standard deviation units: the equation is refitted on
+ * standardized scores with products of the standardized factors (other variables at their means).
+ */
+export function pathModelSlopes(pm: PathModel): SimpleSlope[] {
+  const nm = names(pm);
+  const z = (c: Float64Array) => {
+    const n = c.length;
+    const m = c.reduce((a, b) => a + b, 0) / n;
+    const sd = Math.sqrt(c.reduce((a, b) => a + (b - m) ** 2, 0) / (n - 1));
+    return Float64Array.from(c, (v) => (v - m) / sd);
+  };
+  const std = pm.vars.map((v, i) => (v.kind === 'standard' ? z(pm.rawScores[i]) : null));
+  const cols = pm.vars.map((v, i) => std[i] ?? Float64Array.from({ length: pm.n }, (_, r) => v.factors.reduce((acc, f) => acc * std[f]![r], 1)));
+  const out: SimpleSlope[] = [];
+  for (const y of pm.endogenous)
+    for (const t of pm.pred[y]) {
+      const tv = pm.vars[t];
+      if (tv.kind !== 'interaction' || tv.factors.length !== 2) continue;
+      const [x, m] = tv.factors;
+      const preds = pm.pred[y];
+      if (!preds.includes(x) || !preds.includes(m)) continue;
+      try {
+        const fit = olsFit(
+          cols[y],
+          preds.map((a) => cols[a]),
+          { coefOnly: true },
+        );
+        out.push({ term: tv.name, target: nm[y], predictor: nm[x], moderator: nm[m], bX: fit.coef[preds.indexOf(x) + 1], bM: fit.coef[preds.indexOf(m) + 1], bXM: fit.coef[preds.indexOf(t) + 1], intercept: fit.coef[0] });
+      } catch {
+        // singular standardized design: no slope plot
+      }
+    }
+  return out;
+}
 
 function scoreTables(pm: PathModel, add: (t: ResultTable) => void): NavNode {
   const nm = names(pm);
@@ -258,6 +294,8 @@ export function buildRegressionReport(pm: PathModel, est: PathEstimates, s: Regr
     ov.constructs[nm[eq.target]] = { r2: eq.fit.r2, r2adj: eq.fit.r2adj };
     eq.preds.forEach((a, t) => (ov.paths[`${nm[a]} -> ${nm[eq.target]}`] = { coef: eq.fit.beta[t], unstd: eq.fit.coef[t + 1], t: Math.abs(eq.fit.t[t + 1]), p: eq.fit.p[t + 1], f2: f2.get(`${a},${eq.target}`) ?? NaN }));
   }
+  const slopes = pathModelSlopes(pm);
+  if (slopes.length) finalNav.push({ label: 'Simple slope analysis', view: 'simpleSlopes' });
   const nav: NavNode[] = [
     { label: 'Path model', view: 'diagram' },
     { label: 'Final results', children: finalNav },
@@ -274,7 +312,7 @@ export function buildRegressionReport(pm: PathModel, est: PathEstimates, s: Regr
     { label: 'Algorithm', children: [{ label: 'Setting', tableId: 'setting' }, { label: 'Execution log', tableId: 'executionLog' }] },
     dataNav,
   ];
-  return { procedure: 'regression', title, createdAt: new Date().toISOString(), nav, tables: T, overlay: ov, log, warnings: [], alpha: s.alpha };
+  return { procedure: 'regression', title, createdAt: new Date().toISOString(), nav, tables: T, overlay: ov, log, warnings: [], alpha: s.alpha, slopes };
 }
 
 // ---------------------------------------------------------------- regression bootstrapping
@@ -767,14 +805,16 @@ export function buildProcessReport(pm: PathModel, est: PathEstimates, s: Process
     ov.constructs[nm[eq.target]] = { r2: eq.fit.r2, r2adj: eq.fit.r2adj };
     eq.preds.forEach((a, t) => (ov.paths[`${nm[a]} -> ${nm[eq.target]}`] = { coef: eq.fit.coef[t + 1], t: Math.abs(eq.fit.t[t + 1]), p: eq.fit.p[t + 1] }));
   }
+  const slopes = pathModelSlopes(pm);
   const nav: NavNode[] = [
     { label: 'Path model', view: 'diagram' },
     { label: 'Outcome models', children: outcomeNav },
     { label: 'Direct and indirect effects', children: effectNav },
+    ...(slopes.length ? [{ label: 'Simple slope analysis', view: 'simpleSlopes' as const }] : []),
     { label: 'Algorithm', children: [{ label: 'Setting', tableId: 'setting' }, ...(T.moderatorValues ? [{ label: 'Moderator values', tableId: 'moderatorValues' }] : []), { label: 'Execution log', tableId: 'executionLog' }] },
     dataNav,
   ];
-  return { procedure: 'process', title, createdAt: new Date().toISOString(), nav, tables: T, overlay: ov, log, warnings, alpha: s.alpha };
+  return { procedure: 'process', title, createdAt: new Date().toISOString(), nav, tables: T, overlay: ov, log, warnings, alpha: s.alpha, slopes };
 }
 
 export { runProcessSamples, processModel };

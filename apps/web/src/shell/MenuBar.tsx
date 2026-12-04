@@ -35,6 +35,7 @@ import {
 } from './actions';
 import { editorCommand } from '../views/model/commands';
 import type { ProcedureId } from '@latentis/engine';
+import { MODEL_TYPE_LABEL, modelTypeOf, type ModelType } from '../state/types';
 
 interface CalcEntry {
   label: string;
@@ -42,8 +43,8 @@ interface CalcEntry {
   phase?: number;
 }
 
-/** Every procedure of the specification, grouped as in its sections 3–13. Unavailable ones show their roadmap phase. */
-export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
+/** Procedures of a PLS-SEM model, grouped as in sections 3–13 of the specification. */
+const PLS_GROUPS: { title: string; items: CalcEntry[] }[] = [
   { title: 'PLS-SEM', items: [{ label: 'PLS-SEM algorithm', proc: 'pls' }, { label: 'Bootstrapping', proc: 'bootstrap' }] },
   {
     title: 'Consistent PLS-SEM',
@@ -85,28 +86,53 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
   {
     title: 'Other methods',
     items: [
-      { label: 'Regression', phase: 6 },
-      { label: 'Regression bootstrapping', phase: 6 },
-      { label: 'Logistic regression', phase: 6 },
-      { label: 'Path analysis / PROCESS', phase: 6 },
-      { label: 'Generalized structured component analysis (GSCA)', phase: 6 },
-      { label: 'Principal component analysis (PCA)', phase: 6 },
+      { label: 'Generalized structured component analysis (GSCA)', proc: 'gsca' },
+      { label: 'GSCA bootstrapping', proc: 'gscaBoot' },
+      { label: 'Principal component analysis (PCA)', proc: 'pca' },
     ],
   },
   { title: 'Sample size', items: [{ label: 'Minimum sample size (inverse square root)', proc: 'sampleSize' }] },
-  {
-    title: 'Covariance-based SEM',
-    items: [
-      { label: 'CB-SEM', phase: 7 },
-      { label: 'Confirmatory factor analysis (CFA)', phase: 7 },
-    ],
-  },
 ];
+
+const PCA_GROUP = { title: 'Other methods', items: [{ label: 'Principal component analysis (PCA)', proc: 'pca' as ProcedureId }] };
+
+/** Procedures offered for each model type. */
+export const CALC_GROUPS: Record<ModelType, { title: string; items: CalcEntry[] }[]> = {
+  pls: PLS_GROUPS,
+  regression: [
+    {
+      title: 'Regression',
+      items: [
+        { label: 'Regression (OLS)', proc: 'regression' },
+        { label: 'Regression bootstrapping', proc: 'regressionBoot' },
+        { label: 'Logistic regression', proc: 'logistic' },
+        { label: 'Logistic regression bootstrapping', proc: 'logisticBoot' },
+      ],
+    },
+    PCA_GROUP,
+  ],
+  process: [{ title: 'PROCESS', items: [{ label: 'PROCESS (path analysis, mediation, moderation)', proc: 'process' }] }, PCA_GROUP],
+  cbsem: [
+    {
+      title: 'CB-SEM',
+      items: [
+        { label: 'CB-SEM algorithm (SEM / CFA)', proc: 'cbsem' },
+        { label: 'CB-SEM bootstrapping', proc: 'cbsemBoot' },
+      ],
+    },
+    { title: 'Groups', items: [{ label: 'Multigroup CB-SEM and measurement invariance', proc: 'cbsemInvariance' }] },
+    { title: 'Model comparison', items: [{ label: 'Chi-square difference test', proc: 'cbsemCompare' }] },
+    PCA_GROUP,
+  ],
+};
 
 export function calcMenuEntries(modelId: string | null): MenuEntry[] {
   const out: MenuEntry[] = [];
-  CALC_GROUPS.forEach((g, i) => {
-    if (i) out.push({ sep: true });
+  const model = modelId ? findModel(useApp.getState().projects, modelId)?.model : undefined;
+  const type = modelTypeOf(model);
+  out.push({ title: `${MODEL_TYPE_LABEL[type]} model${model ? ` · ${model.name}` : ''}` });
+  CALC_GROUPS[type].forEach((g) => {
+    out.push({ sep: true });
     out.push({ title: g.title });
     g.items.forEach((it) =>
       out.push({

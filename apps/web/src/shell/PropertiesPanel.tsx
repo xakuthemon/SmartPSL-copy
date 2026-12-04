@@ -1,6 +1,7 @@
 import { type ReactNode } from 'react';
 import { ClipboardCheck, ExternalLink, Network, PanelRightClose, Trash2, X } from 'lucide-react';
 import { activeTab, findDataset, findModel, useApp } from '../state/store';
+import { MODEL_TYPE_HINT, MODEL_TYPE_LABEL, modelTypeOf, type ModelType } from '../state/types';
 import type { IndicatorSide, ModelItem, UIConstruct } from '../state/types';
 import { parsedDataset } from '../data/datasets';
 import { checkModel, newModel, openItem } from './actions';
@@ -253,6 +254,21 @@ function ModelProps({ model }: { model: ModelItem }) {
       <div className="section-title">Model</div>
       <Field label="Name">
         <CommitInput value={model.name} onCommit={(v) => v.trim() && s.renameItem('model', model.id, v.trim())} />
+      </Field>
+      <Field label="Model type">
+        <select
+          className="select"
+          style={{ width: '100%' }}
+          value={modelTypeOf(model)}
+          title={MODEL_TYPE_HINT[modelTypeOf(model)]}
+          onChange={(e) => s.updateModel(model.id, (m) => ({ ...m, type: e.target.value as ModelType }), { history: true })}
+        >
+          {(Object.keys(MODEL_TYPE_LABEL) as ModelType[]).map((t) => (
+            <option key={t} value={t}>
+              {MODEL_TYPE_LABEL[t]}
+            </option>
+          ))}
+        </select>
       </Field>
       <Field label="Dataset">
         <select

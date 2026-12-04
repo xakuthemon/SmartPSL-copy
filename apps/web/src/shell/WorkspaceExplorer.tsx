@@ -18,7 +18,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { activeTab, useApp } from '../state/store';
-import type { Project, ReportItem } from '../state/types';
+import { MODEL_TYPE_LABEL, modelTypeOf, type Project, type ReportItem } from '../state/types';
 import { openContextMenu, type MenuEntry } from './ContextMenu';
 import {
   deleteItem,
@@ -174,7 +174,7 @@ export function WorkspaceExplorer() {
     for (const m of p.models) {
       const reps = reportsOf(m.id);
       const mOpen = !collapsed.has(m.id);
-      out.push(row({ kind: 'model', id: m.id, projectId: p.id, depth: 1, icon: <Network />, label: m.name, expandable: reps.length > 0, expanded: mOpen }));
+      out.push(row({ kind: 'model', id: m.id, projectId: p.id, depth: 1, icon: <Network />, label: m.name, extra: MODEL_TYPE_LABEL[modelTypeOf(m)], expandable: reps.length > 0, expanded: mOpen }));
       if (mOpen) reps.forEach((r) => out.push(row({ kind: 'report', id: r.id, projectId: p.id, depth: 2, icon: <FileText />, label: r.name })));
     }
     for (const d of p.datasets) {

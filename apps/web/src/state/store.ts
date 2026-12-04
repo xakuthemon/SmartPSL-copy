@@ -11,16 +11,23 @@ import {
   DEFAULT_SAMPLE_SIZE_SETTINGS,
   type ImportSettings,
   type ProcedureId,
+  DEFAULT_REGRESSION_SETTINGS,
+  DEFAULT_LOGISTIC_SETTINGS,
+  DEFAULT_PROCESS_SETTINGS,
+  DEFAULT_GSCA_SETTINGS,
+  DEFAULT_PCA_SETTINGS,
+  DEFAULT_CBSEM_SETTINGS,
 } from '@latentis/engine';
 import { hasDiagramResults } from '../calc/procedures';
 import { uid } from '../util/id';
-import type { CalcSettings, DatasetItem, DisplayOptions, ModelContent, ModelItem, Project, ReportItem, Tab, TabKind, UIConstruct } from './types';
+import type { CalcSettings, DatasetItem, DisplayOptions, ModelContent, ModelItem, ModelType, Project, ReportItem, Tab, TabKind, UIConstruct } from './types';
 import { DEFAULT_DISPLAY } from './types';
 
 export type Tool = 'select' | 'construct' | 'connect' | 'note';
 
 export type DialogState =
   | { kind: 'calc'; procedure: ProcedureId; modelId: string }
+  | { kind: 'newModel'; projectId: string; datasetId?: string }
   | { kind: 'effect'; modelId: string; effect: 'interaction' | 'quadratic'; predictorId?: string; targetId?: string }
   | { kind: 'hoc'; modelId: string; locIds: string[] }
   | { kind: 'progress'; title: string; done: number; total: number; phase: string; onCancel: () => void }
@@ -67,7 +74,7 @@ export interface AppState {
   deleteDataset: (id: string) => void;
   duplicateDataset: (id: string) => void;
 
-  createModel: (projectId: string, name?: string, datasetId?: string | null) => string;
+  createModel: (projectId: string, name?: string, datasetId?: string | null, type?: ModelType) => string;
   renameItem: (kind: TabKind, id: string, name: string) => void;
   deleteModel: (id: string) => void;
   duplicateModel: (id: string) => void;
@@ -117,6 +124,14 @@ export const DEFAULT_CALC: CalcSettings = {
   cta: { ...DEFAULT_CTA_SETTINGS, seedMode: 'fixed' },
   fimix: { ...DEFAULT_FIMIX_SETTINGS, seedMode: 'fixed' },
   pos: { ...DEFAULT_POS_SETTINGS, seedMode: 'fixed', target: '', variable: '' },
+  regression: { ...DEFAULT_REGRESSION_SETTINGS },
+  logistic: { ...DEFAULT_LOGISTIC_SETTINGS },
+  process: { ...DEFAULT_PROCESS_SETTINGS, seedMode: 'fixed', metric: 'unstandardized', composite: 'mean' },
+  gsca: { ...DEFAULT_GSCA_SETTINGS },
+  pca: { ...DEFAULT_PCA_SETTINGS },
+  cbsem: { ...DEFAULT_CBSEM_SETTINGS },
+  invariance: { selected: [], levels: ['configural', 'metric', 'scalar'] },
+  cbsemCompare: { other: '' },
 };
 
 /** Defaults overlaid with the settings remembered for a model. */
@@ -140,6 +155,14 @@ export function mergeCalcSettings(last?: Partial<CalcSettings>): CalcSettings {
     cta: { ...DEFAULT_CALC.cta, ...last?.cta },
     fimix: { ...DEFAULT_CALC.fimix, ...last?.fimix },
     pos: { ...DEFAULT_CALC.pos, ...last?.pos },
+    regression: { ...DEFAULT_CALC.regression, ...last?.regression },
+    logistic: { ...DEFAULT_CALC.logistic, ...last?.logistic },
+    process: { ...DEFAULT_CALC.process, ...last?.process },
+    gsca: { ...DEFAULT_CALC.gsca, ...last?.gsca },
+    pca: { ...DEFAULT_CALC.pca, ...last?.pca },
+    cbsem: { ...DEFAULT_CALC.cbsem, ...last?.cbsem },
+    invariance: { ...DEFAULT_CALC.invariance, ...last?.invariance },
+    cbsemCompare: { ...DEFAULT_CALC.cbsemCompare, ...last?.cbsemCompare },
   };
 }
 
@@ -257,7 +280,7 @@ export const useApp = create<AppState>((set, get) => ({
       }),
     })),
 
-  createModel: (projectId, name, datasetId) => {
+  createModel: (projectId, name, datasetId, type) => {
     const id = uid('mdl');
     set((s) => ({
       projects: s.projects.map((p) =>
@@ -266,7 +289,7 @@ export const useApp = create<AppState>((set, get) => ({
               ...p,
               models: [
                 ...p.models,
-                { id, name: uniqueName(name ?? 'Model', p.models.map((m) => m.name)), datasetId: datasetId ?? p.datasets[0]?.id ?? null, constructs: [], paths: [], notes: [], version: 1, createdAt: now() },
+                { id, name: uniqueName(name ?? 'Model', p.models.map((m) => m.name)), type: type ?? 'pls', datasetId: datasetId ?? p.datasets[0]?.id ?? null, constructs: [], paths: [], notes: [], version: 1, createdAt: now() },
               ],
             }
           : p,

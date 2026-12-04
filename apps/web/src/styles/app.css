@@ -294,3 +294,6 @@ table.grid tr:hover td { filter: brightness(0.97); }
 .props .seg button { padding: 3px 8px; font-size: 12px; }
 .chip button:disabled { opacity: 0.3; cursor: default; }
 .tb-group { display: inline-flex; align-items: center; gap: 4px; flex: none; }
+.type-option { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; cursor: pointer; }
+.type-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft, transparent); }
+.type-option input { margin-top: 3px; }
