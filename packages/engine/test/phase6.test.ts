@@ -47,7 +47,7 @@ const rows: { key: string; ours: number; ref: number; diff: number }[] = [];
 
 /** Absolute difference, relative above 1. */
 class RelCollector extends DiffCollector {
-  add(key: string, ours: number, theirs: number) {
+  override add(key: string, ours: number, theirs: number) {
     super.add(key, ours, theirs);
     const r = this.rows[this.rows.length - 1];
     if (Math.abs(theirs) > 1) r.diff = r.diff / Math.abs(theirs);
