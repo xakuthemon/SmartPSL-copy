@@ -14,7 +14,7 @@ import { DisplaySelects } from '../model/ModelEditor';
 import type { OverlayCtx } from '../model/graph';
 import { BarChart, ResultGrid, sortedOrder, type SortState } from './ResultGrid';
 import { Histograms } from './Histograms';
-import { IpmaMapView, SimpleSlopesView } from './Charts';
+import { IpmaMapView, NcaPlotsView, SimpleSlopesView } from './Charts';
 import { hasInference, PROCEDURE_LABEL } from '../../calc/procedures';
 
 interface ViewState {
@@ -266,6 +266,7 @@ export function ReportView({ reportId }: { reportId: string }) {
         {node?.view === 'histograms' && rep.data.histograms && <Histograms items={rep.data.histograms} decimals={st.decimals} />}
         {node?.view === 'simpleSlopes' && <SimpleSlopesView slopes={rep.data.slopes ?? []} decimals={st.decimals} />}
         {node?.view === 'ipmaMap' && rep.data.ipma && <IpmaMapView map={rep.data.ipma} decimals={st.decimals} />}
+        {node?.view === 'ncaPlots' && rep.data.nca && <NcaPlotsView nca={rep.data.nca} decimals={st.decimals} />}
         {table && (
           <div className="table-wrap">
             {table.note && <p className="muted" style={{ marginTop: 0, fontSize: 12 }}>{table.note}</p>}

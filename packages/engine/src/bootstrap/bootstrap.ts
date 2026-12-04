@@ -217,7 +217,7 @@ export function estimateRows(ctx: RowEstimationContext, rows: ArrayLike<number>)
   const n = rows.length;
   const htmt2 = job.amount === 'complete';
   if (ctx.simple) {
-    const m = job.raw.treatment === 'pairwise' ? pairwiseMoments(job.raw.columns, rows) : completeMoments(job.raw.columns, rows);
+    const m = job.raw.treatment === 'pairwise' ? pairwiseMoments(job.raw.columns, rows) : completeMoments(job.raw.columns, rows, job.raw.weights);
     for (let k = 0; k < m.sds.length; k++) if (!(m.sds[k] > 0)) throw new Error('zero variance');
     const est = estimateFromCorrelation(m.S, n, ctx.core, job.plsSettings, { htmt2, consistent: job.consistent });
     let cache: Float64Array[] | null = null;
@@ -231,7 +231,7 @@ export function estimateRows(ctx: RowEstimationContext, rows: ArrayLike<number>)
 }
 
 function fitOfRows(ctx: BootstrapContext, columns: Float64Array[], rows: ArrayLike<number>, kind: 'saturated' | 'estimated', out: Float64Array, offset: number): void {
-  const m = completeMoments(columns, rows);
+  const m = completeMoments(columns, rows, ctx.job.raw.weights);
   const pls = plsCore(m.S, ctx.core, ctx.job.plsSettings);
   let C = pls.C;
   let SW = pls.SW;
@@ -348,6 +348,7 @@ export function runJackknife(ctx: BootstrapContext, start: number, count: number
 
 /** Build the job (incl. Bollen–Stine transformed data unless `withFit` is false) from an original PLS run. */
 export function createBootstrapJob(run: PlsRun, settings: BootstrapSettings, seed: number, analysis?: BootstrapAnalysis, withFit = true): BootstrapJob {
+  if (analysis && run.prepared.weights) throw new Error('The Gaussian copula approach is not available with weighted PLS (WPLS).');
   let bollenStine: BootstrapJob['bollenStine'] = null;
   if (withFit && run.estimates.fit && run.prepared.treatment !== 'pairwise' && isSimplePlan(run.plan) && !analysis) {
     const S = run.estimates.S;

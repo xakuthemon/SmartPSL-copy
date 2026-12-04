@@ -3,7 +3,7 @@
  * matrix from raw and derived columns, estimates the PLS-SEM model and, when later stages need
  * them, standardized construct scores. Used for the original sample and for every resample.
  */
-import { completeMoments, pairwiseMoments, prepareData, standardize, type DataSource, type MissingTreatment, type Moments, type PreparedData } from '../data/prepare';
+import { completeMoments, pairwiseMoments, prepareData, standardize, weightedMeanSd, type DataSource, type MissingTreatment, type Moments, type PreparedData } from '../data/prepare';
 import { solve, type Mat } from '../linalg';
 import { compilePlan, type DerivedColumn, type EstimationPlan, type StagePlan } from '../model/compile';
 import { modelIndicators, type ModelSpec } from '../model/model';
@@ -18,6 +18,8 @@ export interface RawData {
   /** Mean-imputed columns (identical to `columns` unless pairwise deletion). */
   scoreColumns: Float64Array[];
   treatment: MissingTreatment;
+  /** Case weights (WPLS), normalized to sum to the number of rows; absent when unweighted. */
+  weights?: Float64Array | null;
 }
 
 export interface StageResult {
@@ -51,34 +53,29 @@ export interface PipelineResult {
   termScale: Record<string, number>;
 }
 
-function treat(col: Float64Array, treatment: DerivedColumn['treatment']): Float64Array {
+function treat(col: Float64Array, treatment: DerivedColumn['treatment'], w?: Float64Array | null): Float64Array {
   if (treatment === 'unstandardized') return col;
-  const n = col.length;
-  let m = 0;
-  for (let i = 0; i < n; i++) m += col[i];
-  m /= n;
+  const { mean: m, sd } = weightedMeanSd(col, w);
   if (treatment === 'meanCentered') return Float64Array.from(col, (v) => v - m);
-  let ss = 0;
-  for (let i = 0; i < n; i++) ss += (col[i] - m) ** 2;
-  const sd = Math.sqrt(ss / (n - 1));
   return Float64Array.from(col, (v) => (v - m) / sd);
 }
 
-/** Residuals of an OLS regression (with intercept) of y on the columns X. */
-export function residualize(y: Float64Array, X: Float64Array[]): Float64Array {
+/** Residuals of an OLS regression (with intercept) of y on the columns X; weighted least squares with case weights. */
+export function residualize(y: Float64Array, X: Float64Array[], w?: Float64Array | null): Float64Array {
   const n = y.length;
   const q = X.length;
-  const mean = (c: Float64Array) => c.reduce((s, v) => s + v, 0) / n;
+  const mean = (c: Float64Array) => weightedMeanSd(c, w).mean;
   const my = mean(y);
   const mx = X.map(mean);
   const XtX: Mat = Array.from({ length: q }, () => new Array(q).fill(0));
   const Xty = new Array(q).fill(0);
   for (let i = 0; i < n; i++) {
-    const yi = y[i] - my;
+    const wi = w ? w[i] : 1;
+    const yi = (y[i] - my) * wi;
     for (let a = 0; a < q; a++) {
       const xa = X[a][i] - mx[a];
       Xty[a] += xa * yi;
-      for (let b = 0; b <= a; b++) XtX[a][b] += xa * (X[b][i] - mx[b]);
+      for (let b = 0; b <= a; b++) XtX[a][b] += xa * (X[b][i] - mx[b]) * wi;
     }
   }
   for (let a = 0; a < q; a++) for (let b = 0; b < a; b++) XtX[b][a] = XtX[a][b];
@@ -133,6 +130,7 @@ export function runPipeline(plan: EstimationPlan, raw: RawData, rows: ArrayLike<
   };
   const derivedCache = new Map<string, Float64Array>();
   const results: StageResult[] = [];
+  const weights = raw.weights ? (rows ? Float64Array.from({ length: n }, (_, i) => raw.weights![rows[i]]) : raw.weights) : null;
 
   const computeDerived = (d: DerivedColumn): Float64Array => {
     const parts = d.factors.map((f) => {
@@ -142,7 +140,7 @@ export function runPipeline(plan: EstimationPlan, raw: RawData, rows: ArrayLike<
         if (!st?.scores || j < 0) throw new Error(`Scores of "${f.name}" are not available.`);
         return st.scores[j];
       }
-      return treat(getRaw(f.name).score, d.treatment);
+      return treat(getRaw(f.name).score, d.treatment, weights);
     });
     let prod: Float64Array;
     if (parts.length === 1) prod = parts[0];
@@ -150,7 +148,7 @@ export function runPipeline(plan: EstimationPlan, raw: RawData, rows: ArrayLike<
       prod = new Float64Array(n).fill(1);
       for (const c of parts) for (let i = 0; i < n; i++) prod[i] *= c[i];
     }
-    if (d.orthogonalizeOn?.length) prod = residualize(prod, d.orthogonalizeOn.map((nm) => treat(getRaw(nm).score, d.treatment)));
+    if (d.orthogonalizeOn?.length) prod = residualize(prod, d.orthogonalizeOn.map((nm) => treat(getRaw(nm).score, d.treatment, weights)), weights);
     return prod;
   };
 
@@ -171,7 +169,7 @@ export function runPipeline(plan: EstimationPlan, raw: RawData, rows: ArrayLike<
         scoreColumns.push(r.score);
       }
     }
-    const moments = raw.treatment === 'pairwise' ? pairwiseMoments(columns) : completeMoments(columns);
+    const moments = raw.treatment === 'pairwise' ? pairwiseMoments(columns) : completeMoments(columns, undefined, weights);
     for (let k = 0; k < names.length; k++)
       if (!(moments.sds[k] > 0)) throw new Error(`Indicator "${names[k]}" has zero variance${isFinal ? '' : ` (${stage.label.toLowerCase()})`}.`);
     const core = buildCoreModel(stage.model, names);
@@ -209,6 +207,8 @@ export interface RunInput {
   missing: MissingTreatment;
   /** Consistent PLS (PLSc). */
   consistent?: boolean;
+  /** Weighting variable of the dataset (WPLS); undefined or '' = unweighted. */
+  weightName?: string;
 }
 
 export interface UnstandardizedResults {
@@ -249,12 +249,12 @@ export interface PlsRun {
 }
 
 export function rawDataOf(prepared: PreparedData): RawData {
-  return { names: prepared.names, columns: prepared.columns, scoreColumns: prepared.scoreColumns, treatment: prepared.treatment };
+  return { names: prepared.names, columns: prepared.columns, scoreColumns: prepared.scoreColumns, treatment: prepared.treatment, weights: prepared.weights };
 }
 
 export function runPlsAlgorithm(input: RunInput): PlsRun {
   const plan = compilePlan(input.model);
-  const prepared = prepareData(input.data, plan.rawIndicators, input.missing);
+  const prepared = prepareData(input.data, plan.rawIndicators, input.missing, input.weightName || undefined);
   if (prepared.n < 3) throw new Error('Not enough observations after missing value treatment.');
   const consistent = input.consistent ?? false;
   const res = runPipeline(plan, rawDataOf(prepared), undefined, {
@@ -285,7 +285,7 @@ export function runPlsAlgorithm(input: RunInput): PlsRun {
   return run;
 }
 
-function unstandardize(run: PlsRun, metric: 'unstandardized' | 'meanCentered'): UnstandardizedResults {
+export function unstandardize(run: PlsRun, metric: 'unstandardized' | 'meanCentered'): UnstandardizedResults {
   const { core, pls } = run.estimates;
   const Bstd = run.estimates.standardizedB ?? run.estimates.structural.B;
   const { sds } = run.moments;
@@ -299,7 +299,7 @@ function unstandardize(run: PlsRun, metric: 'unstandardized' | 'meanCentered'): 
     });
     return y;
   });
-  const smeans = scores.map((y) => y.reduce((s, v) => s + v, 0) / y.length);
+  const smeans = scores.map((y) => weightedMeanSd(y, run.prepared.weights).mean);
   if (metric === 'meanCentered') scores.forEach((y, j) => y.forEach((_, i) => (y[i] -= smeans[j])));
   const sdsY = c.map((cj) => 1 / Math.abs(cj));
   const B = Bstd.map((row, i) => row.map((beta, j) => (beta === 0 ? 0 : (beta * sdsY[j]) / sdsY[i])));

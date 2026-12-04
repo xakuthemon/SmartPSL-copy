@@ -1,4 +1,25 @@
 import {
+  buildCtaReport,
+  buildFimixReport,
+  buildNcaReport,
+  buildPosReport,
+  computeNca,
+  createCta,
+  createFimix,
+  createNcaTest,
+  createPos,
+  fimixAssignment,
+  fimixRepetition,
+  finishFimix,
+  finishNcaTest,
+  finishPos,
+  posIteration,
+  posRandomStart,
+  posVariableStart,
+  runCtaSamples,
+  runFimixSync,
+  runNcaPermutations,
+  summarizeCta,
   analyzeMga,
   analyzePermutation,
   buildBootstrapReport,
@@ -67,9 +88,13 @@ function plsSettings(settings: CalcSettings, consistent = false): PlsAlgorithmSe
   return pls;
 }
 
-function plsRun(model: ModelItem, settings: CalcSettings, data: ReturnType<typeof parsedDataset>, consistent = false): PlsRun {
-  return runPlsAlgorithm({ data, model: toModelSpec(model), settings: plsSettings(settings, consistent), missing: settings.missing, consistent });
+function plsRun(model: ModelItem, settings: CalcSettings, data: ReturnType<typeof parsedDataset>, consistent = false, weighted = false): PlsRun {
+  const weightName = weighted ? settings.weighting.variable || undefined : undefined;
+  return runPlsAlgorithm({ data, model: toModelSpec(model), settings: plsSettings(settings, consistent), missing: settings.missing, consistent, weightName });
 }
+
+/** Report-name suffix of a weighted (WPLS) estimation. */
+const weightedSuffix = (settings: CalcSettings) => (settings.weighting.variable ? `, weighted by ${settings.weighting.variable}` : '');
 
 function predictSettings(settings: CalcSettings): PredictSettings {
   const { seedMode, ...ps } = settings.predict;
@@ -127,10 +152,10 @@ export async function calculatePls(modelId: string, settings: CalcSettings, cons
   const { project, model, dataset } = context(modelId);
   if (!dataset) throw new Error('No dataset');
   await yieldToUi();
-  const run = plsRun(model, settings, parsedDataset(dataset), consistent);
+  const run = plsRun(model, settings, parsedDataset(dataset), consistent, true);
   const label = PROCEDURE_LABEL[consistent ? 'plsc' : 'pls'];
   const data = buildPlsReport(run, `${model.name} — ${label}`, dataset.name);
-  const rep = makeReport(model, project.id, consistent ? 'plsc' : 'pls', `${model.name} (${label})`, dataset.name, data);
+  const rep = makeReport(model, project.id, consistent ? 'plsc' : 'pls', `${model.name} (${label}${weightedSuffix(settings)})`, dataset.name, data);
   useApp.getState().addReport(rep);
   return rep;
 }
@@ -140,11 +165,11 @@ export async function calculateIpma(modelId: string, settings: CalcSettings): Pr
   const { project, model, dataset } = context(modelId);
   if (!dataset) throw new Error('No dataset');
   await yieldToUi();
-  const run = plsRun(model, settings, parsedDataset(dataset));
+  const run = plsRun(model, settings, parsedDataset(dataset), false, true);
   const ipma = computeIpma(run, { target: settings.ipma.target, scope: settings.ipma.scope, ranges: dataset.scale });
   const label = PROCEDURE_LABEL.ipma;
   const data = buildIpmaReport(run, ipma, `${model.name} — ${label}`, dataset.name);
-  const rep = makeReport(model, project.id, 'ipma', `${model.name} (IPMA: ${ipma.target})`, dataset.name, data);
+  const rep = makeReport(model, project.id, 'ipma', `${model.name} (IPMA: ${ipma.target}${weightedSuffix(settings)})`, dataset.name, data);
   useApp.getState().addReport(rep);
   return rep;
 }
@@ -231,7 +256,7 @@ export async function calculateBootstrap(
   const { project, model, dataset } = context(modelId);
   if (!dataset) throw new Error('No dataset');
   const t0 = performance.now();
-  const run = plsRun(model, settings, parsedDataset(dataset), procedure === 'cbootstrap');
+  const run = plsRun(model, settings, parsedDataset(dataset), procedure === 'cbootstrap', procedure !== 'copula');
   const bs = { ...settings.bootstrap };
   if (bs.seedMode === 'random') bs.seed = randomSeed();
   const analysis: BootstrapAnalysis | undefined = procedure === 'copula' ? { kind: 'copula', targets: [...settings.copula.targets] } : undefined;
@@ -258,7 +283,7 @@ export async function calculateBootstrap(
   const label = PROCEDURE_LABEL[procedure];
   const title = `${model.name} — ${label}`;
   const data = analysis ? buildCopulaReport(run, raw, bs, analysis, title, dataset.name, performance.now() - t0) : buildBootstrapReport(run, raw, bs, title, dataset.name, performance.now() - t0);
-  const rep = makeReport(model, project.id, procedure, `${model.name} (${label})`, dataset.name, data);
+  const rep = makeReport(model, project.id, procedure, `${model.name} (${label}${procedure === 'copula' ? '' : weightedSuffix(settings)})`, dataset.name, data);
   useApp.getState().addReport(rep);
   return rep;
 }
@@ -356,6 +381,120 @@ export async function calculatePermutation(modelId: string, settings: CalcSettin
   return rep;
 }
 
+const seedOf = (s: { seedMode: 'fixed' | 'random'; seed: number }) => (s.seedMode === 'random' ? randomSeed() : s.seed);
+
+/** Runs `step(from, to)` over [0, total) in chunks with progress updates and cancellation between chunks. */
+async function chunked(total: number, chunk: number, step: (from: number, to: number) => void, onProgress: Progress, phase: string, signal: AbortSignal): Promise<void> {
+  for (let from = 0; from < total; from += chunk) {
+    if (signal.aborted) throw new CancelledError();
+    const to = Math.min(total, from + chunk);
+    step(from, to);
+    onProgress(to, total, phase);
+    await yieldToUi();
+  }
+}
+
+/** Necessary condition analysis on the construct scores, with the permutation test of the effect sizes. */
+export async function calculateNca(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  await yieldToUi();
+  const run = plsRun(model, settings, parsedDataset(dataset));
+  const { seedMode, ...ns } = settings.nca;
+  const seed = seedOf(settings.nca);
+  let res = computeNca(run, { ...ns, seed, ranges: dataset.scale });
+  if (ns.permutations > 0) {
+    const ctx = createNcaTest(res);
+    await chunked(ns.permutations, 500, (a, b) => runNcaPermutations(ctx, seed, a, b), onProgress, 'Permutations', signal);
+    res = finishNcaTest(res, ctx);
+  }
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const data = buildNcaReport(run, res, `${model.name} — ${PROCEDURE_LABEL.nca}`, dataset.name, performance.now() - t0);
+  const rep = makeReport(model, project.id, 'nca', `${model.name} (NCA: ${res.target})`, dataset.name, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
+/** CTA-PLS: bootstrapped model-implied vanishing tetrads with Bonferroni-adjusted intervals. */
+export async function calculateCta(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  await yieldToUi();
+  const run = plsRun(model, settings, parsedDataset(dataset));
+  const { seedMode, ...cs } = settings.cta;
+  const seed = seedOf(settings.cta);
+  const ctx = createCta(run);
+  const B = cs.subsamples;
+  const values = new Float64Array(B * ctx.tetrads.length);
+  if (ctx.tetrads.length) await chunked(B, 500, (a, b) => runCtaSamples(ctx, seed, a, b, values), onProgress, 'Bootstrap subsamples', signal);
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const res = summarizeCta(ctx, values, B, { ...cs, seed });
+  const data = buildCtaReport(run, res, `${model.name} — ${PROCEDURE_LABEL.cta}`, dataset.name, performance.now() - t0);
+  const rep = makeReport(model, project.id, 'cta', `${model.name} (CTA-PLS)`, dataset.name, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
+/** FIMIX-PLS: EM repetitions from random starts, the best log-likelihood kept. */
+export async function calculateFimix(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  await yieldToUi();
+  const run = plsRun(model, settings, parsedDataset(dataset));
+  const { seedMode, ...fs } = settings.fimix;
+  const ctx = createFimix(run, { ...fs, seed: seedOf(settings.fimix) });
+  const R = fs.segments === 1 ? 1 : fs.repetitions;
+  await chunked(R, 1, (r) => fimixRepetition(ctx, r), (done) => onProgress(done, R, done < R ? `Repetition ${done + 1} of ${R}` : 'Building report'), '', signal);
+  const res = finishFimix(ctx);
+  const data = buildFimixReport(run, res, `${model.name} — ${PROCEDURE_LABEL.fimix}`, dataset.name, performance.now() - t0);
+  const rep = makeReport(model, project.id, 'fimix', `${model.name} (FIMIX-PLS: ${fs.segments} segment${fs.segments === 1 ? '' : 's'})`, dataset.name, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
+/** PLS-POS: hill-climbing reassignment of the cases from a random, FIMIX-PLS or pre-segmentation start. */
+export async function calculatePos(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  await yieldToUi();
+  const parsed = parsedDataset(dataset);
+  const run = plsRun(model, settings, parsed);
+  const { seedMode, ...ps } = settings.pos;
+  const K = ps.segments;
+  const N = run.prepared.n;
+  const seed = seedOf(settings.pos);
+  let initial: Int32Array;
+  if (ps.start === 'fimix') {
+    onProgress(0, 1, 'FIMIX-PLS initial separation');
+    await yieldToUi();
+    const { seedMode: fm, ...fs } = settings.fimix;
+    initial = fimixAssignment(runFimixSync(run, { ...fs, segments: K, seed: seedOf(settings.fimix) }).best.P);
+  } else if (ps.start === 'variable') {
+    const k = parsed.names.indexOf(ps.variable);
+    if (k < 0) throw new Error(`The pre-segmentation variable "${ps.variable}" is not in the dataset.`);
+    initial = posVariableStart(Array.from(run.prepared.rowIndex, (i) => parsed.columns[k][i]), K, ps.variable);
+  } else initial = posRandomStart(N, K, seed);
+  const ctx = createPos(run, { ...ps, seed, target: ps.criterion === 'target' ? ps.target : undefined, variable: ps.start === 'variable' ? ps.variable : undefined }, initial);
+  while (!ctx.converged && ctx.iterations < ps.maxIterations) {
+    if (signal.aborted) throw new CancelledError();
+    onProgress(ctx.iterations, ps.maxIterations, `Iteration ${ctx.iterations + 1} · objective ${ctx.objective.toFixed(4)}`);
+    await yieldToUi();
+    posIteration(ctx);
+  }
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const data = buildPosReport(run, finishPos(ctx), `${model.name} — ${PROCEDURE_LABEL.pos}`, dataset.name, performance.now() - t0);
+  const rep = makeReport(model, project.id, 'pos', `${model.name} (PLS-POS: ${K} segments)`, dataset.name, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
 function dispatch(procedure: ProcedureId, modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
   switch (procedure) {
     case 'bootstrap':
@@ -376,6 +515,14 @@ function dispatch(procedure: ProcedureId, modelId: string, settings: CalcSetting
       return calculateModelComparison(modelId, settings, onProgress);
     case 'ipma':
       return calculateIpma(modelId, settings);
+    case 'nca':
+      return calculateNca(modelId, settings, onProgress, signal);
+    case 'cta':
+      return calculateCta(modelId, settings, onProgress, signal);
+    case 'fimix':
+      return calculateFimix(modelId, settings, onProgress, signal);
+    case 'pos':
+      return calculatePos(modelId, settings, onProgress, signal);
     case 'sampleSize':
       return calculateSampleSize(modelId, settings);
     default:
@@ -395,7 +542,19 @@ export async function startCalculation(procedure: ProcedureId, modelId: string, 
     kind: 'progress',
     title: PROCEDURE_LABEL[procedure],
     done: 0,
-    total: boot ? settings.bootstrap.subsamples : cv ? settings.predict.repetitions : procedure === 'modelComparison' ? 1 + settings.modelComparison.others.length : 1,
+    total: boot
+      ? settings.bootstrap.subsamples
+      : cv
+        ? settings.predict.repetitions
+        : procedure === 'modelComparison'
+          ? 1 + settings.modelComparison.others.length
+          : procedure === 'cta'
+            ? settings.cta.subsamples
+            : procedure === 'nca'
+              ? Math.max(1, settings.nca.permutations)
+              : procedure === 'fimix'
+                ? settings.fimix.repetitions
+                : 1,
     phase: boot ? 'Preparing' : cv ? 'Preparing data' : groups ? 'Estimating the groups' : 'Estimating',
     onCancel: () => controller.abort(),
   });

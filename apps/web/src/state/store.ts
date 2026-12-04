@@ -1,7 +1,11 @@
 import { create } from 'zustand';
 import {
   DEFAULT_BOOTSTRAP_SETTINGS,
+  DEFAULT_CTA_SETTINGS,
+  DEFAULT_FIMIX_SETTINGS,
+  DEFAULT_NCA_SETTINGS,
   DEFAULT_PERMUTATION_SETTINGS,
+  DEFAULT_POS_SETTINGS,
   DEFAULT_PLS_SETTINGS,
   DEFAULT_PREDICT_SETTINGS,
   DEFAULT_SAMPLE_SIZE_SETTINGS,
@@ -108,6 +112,11 @@ export const DEFAULT_CALC: CalcSettings = {
   modelComparison: { others: [], target: '' },
   groups: { selected: [] },
   permutation: { ...DEFAULT_PERMUTATION_SETTINGS },
+  weighting: { variable: '' },
+  nca: { ...DEFAULT_NCA_SETTINGS, target: '', seedMode: 'fixed' },
+  cta: { ...DEFAULT_CTA_SETTINGS, seedMode: 'fixed' },
+  fimix: { ...DEFAULT_FIMIX_SETTINGS, seedMode: 'fixed' },
+  pos: { ...DEFAULT_POS_SETTINGS, seedMode: 'fixed', target: '', variable: '' },
 };
 
 /** Defaults overlaid with the settings remembered for a model. */
@@ -126,6 +135,11 @@ export function mergeCalcSettings(last?: Partial<CalcSettings>): CalcSettings {
     modelComparison: { ...DEFAULT_CALC.modelComparison, ...last?.modelComparison },
     groups: { ...DEFAULT_CALC.groups, ...last?.groups },
     permutation: { ...DEFAULT_CALC.permutation, ...last?.permutation },
+    weighting: { ...DEFAULT_CALC.weighting, ...last?.weighting },
+    nca: { ...DEFAULT_CALC.nca, ...last?.nca },
+    cta: { ...DEFAULT_CALC.cta, ...last?.cta },
+    fimix: { ...DEFAULT_CALC.fimix, ...last?.fimix },
+    pos: { ...DEFAULT_CALC.pos, ...last?.pos },
   };
 }
 

@@ -385,6 +385,7 @@ export function buildPlsTables(run: PlsRun, datasetName = 'Dataset'): PlsReportB
     ['Missing value treatment', SETTING_LABELS.missing[run.prepared.treatment]],
     ['Number of observations used', run.prepared.n],
     ['Missing values (cells)', run.prepared.missingCells],
+    ['Weighting vector', run.prepared.weightName ?? '–'],
     ['Weighting scheme', SETTING_LABELS.weightingScheme[s.weightingScheme]],
     ['Maximum number of iterations', s.maxIterations],
     ['Stop criterion', `10^-${s.stopCriterionExponent}`],
@@ -421,6 +422,10 @@ export function buildPlsTables(run: PlsRun, datasetName = 'Dataset'): PlsReportB
   for (const t of run.plan.terms)
     if (t.unstandardized) log.push(`Interaction term "${t.name}": product of standardized construct scores entered unstandardized; its path coefficients are reported in that metric.`);
   log.push(`${run.prepared.n} of ${run.prepared.totalRows} observations used; ${run.prepared.missingCells} missing cell(s) handled by ${SETTING_LABELS.missing[run.prepared.treatment].toLowerCase()}.`);
+  if (run.prepared.weights)
+    log.push(
+      `Weighted PLS (WPLS) with the case weights in "${run.prepared.weightName}" (normalized to sum to n): weighted means, variances, correlations and regressions.${run.prepared.missingWeightRows ? ` ${run.prepared.missingWeightRows} row(s) without a weight were excluded.` : ''}`,
+    );
   add({ id: 'executionLog', title: 'Execution log', rows: [...log, ...warnings].map((_, i) => String(i + 1)), cols: ['Message'], data: [...log, ...warnings].map((m) => [m]) });
 
   // ---------- Model and data

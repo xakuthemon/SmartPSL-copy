@@ -49,7 +49,7 @@ export interface NavNode {
   /** Table shown when the node is selected. */
   tableId?: string;
   /** Special views. */
-  view?: 'diagram' | 'histograms' | 'simpleSlopes' | 'ipmaMap';
+  view?: 'diagram' | 'histograms' | 'simpleSlopes' | 'ipmaMap' | 'ncaPlots';
   children?: NavNode[];
 }
 
@@ -88,7 +88,11 @@ export type ProcedureId =
   | 'mga'
   | 'cmga'
   | 'permutation'
-  | 'cpermutation';
+  | 'cpermutation'
+  | 'nca'
+  | 'cta'
+  | 'fimix'
+  | 'pos';
 
 /** Simple slope analysis of a two-way interaction (Y on X at moderator M = -1 SD, mean, +1 SD). */
 export interface SimpleSlope {
@@ -116,6 +120,26 @@ export interface IpmaMap {
   indicators: IpmaPoint[];
 }
 
+/** NCA scatter plot of one condition: cases, scope, CE-FDH peers (step function) and CR-FDH line. */
+export interface NcaPlot {
+  condition: string;
+  x: number[];
+  y: number[];
+  scope: { xLow: number; xHigh: number; yLow: number; yHigh: number };
+  peers: { x: number[]; y: number[] };
+  /** CR-FDH line (null when undefined). */
+  cr: { slope: number; intercept: number } | null;
+  dCe: number;
+  dCr: number;
+}
+
+export interface NcaPlots {
+  target: string;
+  /** Score metric of the axes. */
+  metric: string;
+  plots: NcaPlot[];
+}
+
 export interface ReportData {
   procedure: ProcedureId;
   title: string;
@@ -130,6 +154,7 @@ export interface ReportData {
   alpha?: number;
   slopes?: SimpleSlope[];
   ipma?: IpmaMap;
+  nca?: NcaPlots;
 }
 
 /** Convert a matrix table to its list form. */

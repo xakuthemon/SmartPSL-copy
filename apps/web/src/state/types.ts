@@ -1,6 +1,10 @@
 import type {
   BootstrapSettings,
   CellGrid,
+  CtaSettings,
+  FimixSettings,
+  NcaSettings,
+  PosSettings,
   HocApproach,
   ImportSettings,
   IndicatorTreatment,
@@ -82,6 +86,16 @@ export interface CalcSettings {
   groups: { selected: string[] };
   /** Permutation multigroup analysis and MICOM. */
   permutation: PermutationSettings;
+  /** Weighted PLS (WPLS): case-weight column of the dataset ('' = unweighted). */
+  weighting: { variable: string };
+  /** NCA: outcome ('' = last endogenous construct), conditions, scores, bottleneck tables, permutation test. */
+  nca: Omit<NcaSettings, 'ranges'> & { seedMode: 'fixed' | 'random' };
+  /** CTA-PLS: bootstrap subsamples, seed, significance level and interval type. */
+  cta: CtaSettings & { seedMode: 'fixed' | 'random' };
+  /** FIMIX-PLS. */
+  fimix: FimixSettings & { seedMode: 'fixed' | 'random' };
+  /** PLS-POS (target '' = last endogenous construct; variable = pre-segmentation column). */
+  pos: PosSettings & { seedMode: 'fixed' | 'random'; target: string; variable: string };
 }
 
 export interface ModelItem extends ModelContent {

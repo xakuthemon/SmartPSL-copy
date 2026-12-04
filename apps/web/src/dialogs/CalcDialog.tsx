@@ -1,16 +1,18 @@
 import { useMemo, useState } from 'react';
 import { Play, RotateCcw, Settings2 } from 'lucide-react';
-import { inverseSquareRootN, type CiMethod, type PlsAlgorithmSettings, type PredictionApproach, type ProcedureId, type RepetitionAggregation } from '@latentis/engine';
+import { compilePlan, inverseSquareRootN, isSimplePlan, type CiMethod, type PlsAlgorithmSettings, type PredictionApproach, type ProcedureId, type RepetitionAggregation } from '@latentis/engine';
 import { DEFAULT_CALC, findDataset, findModel, mergeCalcSettings, useApp } from '../state/store';
 import type { CalcSettings, DataGroup, ModelItem } from '../state/types';
 import { preflight, startCalculation } from '../calc/runner';
 import { toModelSpec } from '../calc/modelSpec';
-import { isConsistent, isCrossValidation, isGroupAnalysis, needsData, PROCEDURE_LABEL, usesBootstrap } from '../calc/procedures';
+import { isConsistent, isCrossValidation, isGroupAnalysis, needsData, PROCEDURE_LABEL, supportsWeighting, usesBootstrap } from '../calc/procedures';
 import { datasetDescriptives, groupRows, parsedDataset } from '../data/datasets';
 import { Dialog } from './Dialog';
 import { IssueList } from './IssueList';
+import { Num, Radio } from './fields';
+import { CtaTab, FimixTab, NcaTab, PosTab } from './MethodTabs';
 
-type TabId = 'bootstrap' | 'plsc' | 'ipma' | 'copula' | 'sampleSize' | 'predict' | 'cvpat' | 'comparison' | 'groups' | 'permutation' | 'pls' | 'missing' | 'weighting';
+type TabId = 'bootstrap' | 'plsc' | 'ipma' | 'copula' | 'sampleSize' | 'predict' | 'cvpat' | 'comparison' | 'groups' | 'permutation' | 'nca' | 'cta' | 'fimix' | 'pos' | 'pls' | 'missing' | 'weighting';
 
 /** Endogenous constructs of the model (names), in model order. */
 function endogenous(model: ModelItem): string[] {
@@ -23,31 +25,24 @@ function hasStagedConstructs(model: ModelItem): boolean {
   return toModelSpec(model).constructs.some((c) => (c.kind ?? 'standard') !== 'standard');
 }
 
-function Num({ value, onChange, min, max, step, width = 110 }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; width?: number }) {
-  return (
-    <input
-      type="number"
-      className="input"
-      style={{ width }}
-      value={Number.isFinite(value) ? value : ''}
-      min={min}
-      max={max}
-      step={step}
-      onChange={(e) => onChange(e.target.value === '' ? NaN : Number(e.target.value))}
-    />
-  );
+/** True when the model is estimated in one stage on the raw indicators (no effect terms, no two-stage HOCs). */
+function isSingleStage(model: ModelItem): boolean {
+  try {
+    return isSimplePlan(compilePlan(toModelSpec(model)));
+  } catch {
+    return true; // model errors are reported by the model check
+  }
 }
 
-function Radio<T extends string>({ value, options, onChange, name }: { value: T; options: [T, string][]; onChange: (v: T) => void; name: string }) {
-  return (
-    <div className="radio-group">
-      {options.map(([v, label]) => (
-        <label key={v}>
-          <input type="radio" name={name} checked={value === v} onChange={() => onChange(v)} /> {label}
-        </label>
-      ))}
-    </div>
-  );
+/** Ten-times rule of PLS-POS: 10 × the largest number of arrows pointing at a construct. */
+function tenTimesRule(model: ModelItem): number {
+  const spec = toModelSpec(model);
+  let m = 0;
+  for (const c of spec.constructs) {
+    if (c.mode === 'B') m = Math.max(m, c.indicators.length);
+    m = Math.max(m, spec.paths.filter((p) => p.to === c.name).length);
+  }
+  return 10 * Math.max(1, m);
 }
 
 type PredictForm = CalcSettings['predict'];
@@ -152,6 +147,8 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
     const merged = mergeCalcSettings(model?.lastSettings);
     // targets that no longer exist fall back to the defaults
     if (!endo.includes(merged.ipma.target)) merged.ipma = { ...merged.ipma, target: endo[endo.length - 1] ?? '' };
+    if (!endo.includes(merged.nca.target)) merged.nca = { ...merged.nca, target: endo[endo.length - 1] ?? '' };
+    if (!endo.includes(merged.pos.target)) merged.pos = { ...merged.pos, target: endo[endo.length - 1] ?? '' };
     const kept = merged.copula.targets.filter((t) => endo.includes(t));
     merged.copula = { targets: kept.length ? kept : [...endo] };
     // groups of another dataset (or deleted ones) are dropped; with fewer than two left, all groups are preselected
@@ -174,6 +171,10 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
     cmga: 'groups',
     permutation: 'permutation',
     cpermutation: 'permutation',
+    nca: 'nca',
+    cta: 'cta',
+    fimix: 'fimix',
+    pos: 'pos',
   };
   const [tab, setTab] = useState<TabId>(FIRST_TAB[procedure] ?? 'pls');
   /** Other models of the project on the same dataset (CVPAT competitor, model comparison). */
@@ -217,6 +218,27 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
   const bs = (patch: Partial<CalcSettings['bootstrap']>) => setSt((s) => ({ ...s, bootstrap: { ...s.bootstrap, ...patch } }));
   const perm = (patch: Partial<CalcSettings['permutation']>) => setSt((s) => ({ ...s, permutation: { ...s.permutation, ...patch } }));
   const setGroups = (ids: string[]) => setSt((s) => ({ ...s, groups: { selected: ids } }));
+  const nca = (patch: Partial<CalcSettings['nca']>) => setSt((s) => ({ ...s, nca: { ...s.nca, ...patch } }));
+  const cta = (patch: Partial<CalcSettings['cta']>) => setSt((s) => ({ ...s, cta: { ...s.cta, ...patch } }));
+  const fimix = (patch: Partial<CalcSettings['fimix']>) => setSt((s) => ({ ...s, fimix: { ...s.fimix, ...patch } }));
+  const pos = (patch: Partial<CalcSettings['pos']>) => setSt((s) => ({ ...s, pos: { ...s.pos, ...patch } }));
+
+  /** PLS-POS: number of cases, automatic minimum segment size and candidate pre-segmentation variables (non-indicator columns with 2–10 values). */
+  const posInfo = useMemo(() => {
+    if (!model || !dataset || procedure !== 'pos') return { n: 0, autoMinSize: 10, variables: [] as { name: string; distinct: number }[] };
+    try {
+      const p = parsedDataset(dataset);
+      const used = new Set(model.constructs.flatMap((c) => c.indicators));
+      const variables = p.names.flatMap((name, k) => {
+        if (used.has(name)) return [];
+        const distinct = new Set(Array.from(p.columns[k]).filter((v) => Number.isFinite(v))).size;
+        return distinct >= 2 && distinct <= 10 ? [{ name, distinct }] : [];
+      });
+      return { n: p.columns[0]?.length ?? 0, autoMinSize: tenTimesRule(model), variables };
+    } catch {
+      return { n: 0, autoMinSize: 10, variables: [] };
+    }
+  }, [model, dataset, procedure]);
 
   const missingCount = useMemo(() => {
     if (!model || !dataset) return 0;
@@ -230,6 +252,34 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
       return 0;
     }
   }, [model, dataset]);
+
+  /** WPLS: candidate weighting columns (not indicators of the model) and a summary of the selected one. */
+  const weightable = supportsWeighting(procedure);
+  const weightInfo = useMemo(() => {
+    if (!model || !dataset) return { columns: [] as string[], stats: null };
+    try {
+      const p = parsedDataset(dataset);
+      const used = new Set(model.constructs.flatMap((c) => c.indicators));
+      const columns = p.names.filter((n) => !used.has(n));
+      const k = columns.includes(st.weighting.variable) ? p.names.indexOf(st.weighting.variable) : -1;
+      if (k < 0) return { columns, stats: null };
+      let missing = 0, negative = 0, zero = 0, min = Infinity, max = -Infinity;
+      for (const v of p.columns[k]) {
+        if (!Number.isFinite(v)) {
+          missing++;
+          continue;
+        }
+        if (v < 0) negative++;
+        if (v === 0) zero++;
+        min = Math.min(min, v);
+        max = Math.max(max, v);
+      }
+      return { columns, stats: { missing, negative, zero, min, max, n: p.columns[k].length } };
+    } catch {
+      return { columns: [] as string[], stats: null };
+    }
+  }, [model, dataset, st.weighting.variable]);
+  const weightVar = weightable ? st.weighting.variable : '';
 
   const pairs = useMemo(() => model?.constructs.flatMap((c) => c.indicators.map((i) => ({ key: `${c.name}|${i}`, c: c.name, i }))) ?? [], [model]);
   const ipmaRows = useMemo(() => {
@@ -298,6 +348,61 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
     if (ps.seedMode === 'fixed' && !Number.isInteger(ps.seed)) errors.push('The seed must be a whole number.');
   }
 
+  const whole = (v: number, lo: number, hi = Infinity) => Number.isInteger(v) && v >= lo && v <= hi;
+  const level = (a: number) => a > 0 && a < 0.5;
+  if (procedure === 'nca') {
+    const v = st.nca;
+    if (!v.target) errors.push('Select the outcome (the model needs an endogenous construct).');
+    if (!whole(v.steps, 1, 100)) errors.push('The number of bottleneck steps must be a whole number from 1 to 100.');
+    if (!whole(v.permutations, 0)) errors.push('The number of permutations must be a whole number ≥ 0.');
+    if (!level(v.alpha)) errors.push('The significance level must be between 0 and 0.5.');
+    if (v.permutations > 0 && v.seedMode === 'fixed' && !Number.isInteger(v.seed)) errors.push('The seed must be a whole number.');
+  }
+  if (procedure === 'cta') {
+    const v = st.cta;
+    if (!whole(v.subsamples, 10)) errors.push('Use at least 10 subsamples.');
+    if (!level(v.alpha)) errors.push('The significance level must be between 0 and 0.5.');
+    if (v.seedMode === 'fixed' && !Number.isInteger(v.seed)) errors.push('The seed must be a whole number.');
+  }
+  if (procedure === 'fimix' || (procedure === 'pos' && st.pos.start === 'fimix')) {
+    const v = st.fimix;
+    const tag = procedure === 'pos' ? 'FIMIX-PLS settings (initial separation): ' : '';
+    if (procedure === 'fimix' && !whole(v.segments, 1, 20)) errors.push('The number of segments must be a whole number from 1 to 20.');
+    if (!whole(v.maxIterations, 1)) errors.push(`${tag}The maximum number of iterations must be a whole number ≥ 1.`);
+    if (!whole(v.stopExponent, 1, 15)) errors.push(`${tag}The stop criterion exponent must be a whole number from 1 to 15.`);
+    if (!whole(v.repetitions, 1)) errors.push(`${tag}Use at least one repetition.`);
+    if (v.seedMode === 'fixed' && !Number.isInteger(v.seed)) errors.push(`${tag}The seed must be a whole number.`);
+  }
+  if (procedure === 'pos') {
+    const v = st.pos;
+    const minSize = v.minSize > 0 ? v.minSize : posInfo.autoMinSize;
+    if (!whole(v.segments, 2, 10)) errors.push('The number of segments must be a whole number from 2 to 10.');
+    if (!whole(v.maxIterations, 1)) errors.push('The maximum number of iterations must be a whole number ≥ 1.');
+    if (!whole(v.searchDepth, 0)) errors.push('The search depth must be a whole number ≥ 0.');
+    if (!whole(v.minSize, 0)) errors.push('The minimum segment size must be a whole number ≥ 0.');
+    else if (whole(v.segments, 2, 10) && posInfo.n && v.segments * minSize > posInfo.n)
+      errors.push(`${v.segments} segments of at least ${minSize} cases need ${v.segments * minSize} cases; the dataset has ${posInfo.n}. Lower the minimum segment size or the number of segments.`);
+    if (v.criterion === 'target' && !v.target) errors.push('Select the target construct of the optimization criterion.');
+    if (v.start === 'variable') {
+      const pv = posInfo.variables.find((x) => x.name === v.variable);
+      if (!pv) errors.push('Select a pre-segmentation variable (a non-indicator column with 2 to 10 distinct values).');
+      else if (pv.distinct !== v.segments) errors.push(`"${pv.name}" has ${pv.distinct} distinct values; set the number of segments to ${pv.distinct}.`);
+    }
+    if (v.start === 'random' && v.seedMode === 'fixed' && !Number.isInteger(v.seed)) errors.push('The seed must be a whole number.');
+  }
+  if ((procedure === 'fimix' || procedure === 'pos') && model && !isSingleStage(model))
+    errors.push(`${PROCEDURE_LABEL[procedure]} is not available for models with interaction / quadratic terms or two-stage higher-order constructs.`);
+
+  if (weightVar) {
+    const ws = weightInfo.stats;
+    if (!ws) errors.push(`The weighting variable "${weightVar}" is not a non-indicator column of the dataset.`);
+    else {
+      if (ws.negative) errors.push(`The weighting variable "${weightVar}" has ${ws.negative} negative value(s); case weights must be ≥ 0.`);
+      if (ws.missing === ws.n || ws.max <= 0) errors.push(`The weighting variable "${weightVar}" has no positive weights.`);
+    }
+    if (st.missing === 'pairwise') errors.push('Weighted PLS (WPLS) needs mean replacement or casewise deletion (Missing values tab).');
+  }
+
   const start = () => {
     if (errors.length || issues.some((i) => i.level === 'error')) return;
     close();
@@ -325,6 +430,10 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
           ...(procedure === 'modelComparison' ? ([['comparison', 'Model comparison']] as [TabId, string][]) : []),
           ...(procedure === 'mga' || procedure === 'cmga' ? ([['groups', 'Multigroup analysis']] as [TabId, string][]) : []),
           ...(procedure === 'permutation' || procedure === 'cpermutation' ? ([['permutation', 'Permutation']] as [TabId, string][]) : []),
+          ...(procedure === 'nca' ? ([['nca', 'NCA']] as [TabId, string][]) : []),
+          ...(procedure === 'cta' ? ([['cta', 'CTA-PLS']] as [TabId, string][]) : []),
+          ...(procedure === 'fimix' ? ([['fimix', 'FIMIX-PLS']] as [TabId, string][]) : []),
+          ...(procedure === 'pos' ? ([['pos', 'PLS-POS']] as [TabId, string][]) : []),
           ...(usesBootstrap(procedure) ? ([['bootstrap', 'Bootstrapping']] as [TabId, string][]) : []),
           ...(isConsistent(procedure) ? ([['plsc', 'Consistent PLS-SEM']] as [TabId, string][]) : []),
           ...common,
@@ -357,6 +466,10 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
                 modelComparison: { ...DEFAULT_CALC.modelComparison, others: [...st.modelComparison.others] },
                 groups: { selected: [...st.groups.selected] },
                 permutation: { ...DEFAULT_CALC.permutation },
+                nca: { ...DEFAULT_CALC.nca, target: endo[endo.length - 1] ?? '' },
+                cta: { ...DEFAULT_CALC.cta },
+                fimix: { ...DEFAULT_CALC.fimix },
+                pos: { ...DEFAULT_CALC.pos, target: endo[endo.length - 1] ?? '' },
               })
             }
           >
@@ -637,6 +750,11 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
         </div>
       )}
 
+      {tab === 'nca' && <NcaTab value={st.nca} onChange={nca} endo={endo} />}
+      {tab === 'cta' && <CtaTab value={st.cta} onChange={cta} />}
+      {tab === 'fimix' && <FimixTab value={st.fimix} onChange={fimix} />}
+      {tab === 'pos' && <PosTab value={st.pos} onChange={pos} endo={endo} n={posInfo.n} autoMinSize={posInfo.autoMinSize} variables={posInfo.variables} />}
+
       {tab === 'sampleSize' && (
         <div>
           <div className="field">
@@ -877,12 +995,36 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
       {tab === 'weighting' && (
         <div>
           <div className="field">
-            <label>Weighting variable</label>
-            <select className="select" disabled value="">
-              <option value="">(none)</option>
+            <label>Weighting vector</label>
+            <select
+              className="select"
+              disabled={!weightable}
+              value={weightVar}
+              onChange={(e) => setSt((s) => ({ ...s, weighting: { variable: e.target.value } }))}
+            >
+              <option value="">(none: every case has weight 1)</option>
+              {weightInfo.columns.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
-            <span className="hint">Weighted PLS (WPLS) with a case-weight variable is planned for a later version (roadmap phase 5). Every case currently has weight 1.</span>
+            {weightable ? (
+              <span className="hint">
+                Weighted PLS (WPLS; Becker &amp; Ismail 2016): the case weights enter every mean, variance, correlation and regression, also in each bootstrap subsample. Weights are rescaled to sum
+                to the number of cases; cases without a weight are excluded. Indicators of the model cannot serve as weights.
+              </span>
+            ) : (
+              <span className="hint">Case weights are available for the PLS-SEM algorithm, bootstrapping (also consistent) and IPMA; this analysis is unweighted.</span>
+            )}
           </div>
+          {weightVar && weightInfo.stats && (
+            <p className="muted">
+              “{weightVar}”: minimum {weightInfo.stats.min}, maximum {weightInfo.stats.max}
+              {weightInfo.stats.zero ? `, ${weightInfo.stats.zero} case(s) with weight 0` : ''}
+              {weightInfo.stats.missing ? `, ${weightInfo.stats.missing} case(s) without a weight (excluded)` : ''}.
+            </p>
+          )}
         </div>
       )}
     </Dialog>

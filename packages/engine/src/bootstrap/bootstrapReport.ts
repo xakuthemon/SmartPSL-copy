@@ -149,6 +149,7 @@ export function buildBootstrapReport(run: PlsRun, raw: BootstrapRaw, settings: B
     ['Failed subsamples', raw.failed],
     ['Missing value treatment', SETTING_LABELS.missing[run.prepared.treatment]],
     ['Observations used', run.prepared.n],
+    ['Weighting vector', run.prepared.weightName ?? '–'],
     ['Weighting scheme', SETTING_LABELS.weightingScheme[s.weightingScheme]],
     ['Maximum number of iterations', s.maxIterations],
     ['Stop criterion', `10^-${s.stopCriterionExponent}`],

@@ -37,6 +37,9 @@
   --slope-1: #5fb0a8;
   --slope-2: #178a82;
   --slope-3: #0a5752;
+  /* NCA ceiling lines: CE-FDH teal, CR-FDH coral (validated pair, light surface) */
+  --ceiling-ce: #008a7e;
+  --ceiling-cr: #c94f28;
   --edge: #536173;
   --edge-selected: #e4572e;
 
@@ -74,6 +77,8 @@
     --slope-1: #2c7d76;
     --slope-2: #35b3a8;
     --slope-3: #8fe0d6;
+    --ceiling-ce: #35b3a8;
+    --ceiling-cr: #e8754d;
     --construct-fill: #173734;
     --construct-stroke: #45c0b4;
     --construct-text: #d4f3ef;
@@ -117,6 +122,8 @@
   --slope-1: #2c7d76;
   --slope-2: #35b3a8;
   --slope-3: #8fe0d6;
+  --ceiling-ce: #35b3a8;
+  --ceiling-cr: #e8754d;
   --construct-fill: #173734;
   --construct-stroke: #45c0b4;
   --construct-text: #d4f3ef;

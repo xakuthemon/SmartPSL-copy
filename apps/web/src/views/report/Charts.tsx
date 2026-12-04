@@ -1,5 +1,5 @@
 import { useMemo, useState, type MouseEvent } from 'react';
-import type { IpmaMap, IpmaPoint, SimpleSlope } from '@latentis/engine';
+import type { IpmaMap, IpmaPoint, NcaPlot, NcaPlots, SimpleSlope } from '@latentis/engine';
 
 /** Round tick positions covering [lo, hi]. */
 function niceTicks(lo: number, hi: number, count = 5): number[] {
@@ -324,6 +324,146 @@ export function IpmaMapView({ map, decimals }: { map: IpmaMap; decimals: number 
       {points.length ? <IpmaChart points={points} target={map.target} kind={kind} decimals={decimals} /> : <div className="welcome">No {kind} to show.</div>}
       <p className="muted" style={{ fontSize: 12 }}>
         Dashed lines mark the mean importance and mean performance of the {kind} shown. The values are listed in the IPMA tables of this report.
+      </p>
+    </div>
+  );
+}
+
+/** CE-FDH step ceiling through the peers (x ascending): horizontal to the next peer's x, then up to its y; flat to the right edge of the scope. */
+function ceStepPath(p: NcaPlot, px: (x: number) => number, py: (y: number) => number): string {
+  const { x, y } = p.peers;
+  if (!x.length) return '';
+  let d = `M${px(x[0])},${py(y[0])}`;
+  for (let k = 1; k < x.length; k++) d += ` H${px(x[k])} V${py(y[k])}`;
+  return `${d} H${px(p.scope.xHigh)}`;
+}
+
+/** The CR-FDH line clipped to the scope rectangle (null when it does not cross it). */
+function crSegment(p: NcaPlot): [number, number, number, number] | null {
+  if (!p.cr) return null;
+  const { slope: a, intercept: b } = p.cr;
+  const s = p.scope;
+  let lo = s.xLow;
+  let hi = s.xHigh;
+  if (a > 0) {
+    lo = Math.max(lo, (s.yLow - b) / a);
+    hi = Math.min(hi, (s.yHigh - b) / a);
+  } else if (a < 0) {
+    lo = Math.max(lo, (s.yHigh - b) / a);
+    hi = Math.min(hi, (s.yLow - b) / a);
+  } else if (b < s.yLow || b > s.yHigh) return null;
+  return hi > lo ? [lo, b + a * lo, hi, b + a * hi] : null;
+}
+
+function NcaChart({ p, target, metric, decimals }: { p: NcaPlot; target: string; metric: string; decimals: number }) {
+  const W = 640;
+  const H = 420;
+  const pad = { l: 58, r: 20, t: 16, b: 46 };
+  const [hover, setHover] = useState<number | null>(null);
+  const s = p.scope;
+  const [x0, x1] = niceDomain(s.xLow, s.xHigh, 0.04);
+  const [y0, y1] = niceDomain(s.yLow, s.yHigh, 0.04);
+  const px = (x: number) => pad.l + ((x - x0) / (x1 - x0)) * (W - pad.l - pad.r);
+  const py = (y: number) => H - pad.b - ((y - y0) / (y1 - y0)) * (H - pad.t - pad.b);
+  const cr = crSegment(p);
+  const peers = new Set(p.peers.x.map((x, k) => `${x}|${p.peers.y[k]}`));
+  const fmt = (v: number) => Number(v.toFixed(Math.min(decimals, 3)));
+  const hx = hover !== null ? p.x[hover] : 0;
+  const hy = hover !== null ? p.y[hover] : 0;
+  return (
+    <div className="chart-box">
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`NCA scatter plot of ${target} against ${p.condition} with CE-FDH and CR-FDH ceiling lines`} className="chart">
+        {niceTicks(y0, y1).map((v) => (
+          <g key={`y${v}`}>
+            <line className="chart-grid" x1={pad.l} x2={W - pad.r} y1={py(v)} y2={py(v)} />
+            <text x={pad.l - 6} y={py(v) + 4} textAnchor="end">
+              {fmt(v)}
+            </text>
+          </g>
+        ))}
+        {niceTicks(x0, x1).map((v) => (
+          <text key={`x${v}`} x={px(v)} y={H - pad.b + 16} textAnchor="middle">
+            {fmt(v)}
+          </text>
+        ))}
+        <line className="chart-axis" x1={pad.l} x2={W - pad.r} y1={H - pad.b} y2={H - pad.b} />
+        <rect className="chart-scope" x={px(s.xLow)} y={py(s.yHigh)} width={px(s.xHigh) - px(s.xLow)} height={py(s.yLow) - py(s.yHigh)} />
+        <text className="chart-title" x={(pad.l + W - pad.r) / 2} y={H - 6} textAnchor="middle">
+          {p.condition} ({metric} scores)
+        </text>
+        <text className="chart-title" transform={`translate(14 ${(pad.t + H - pad.b) / 2}) rotate(-90)`} textAnchor="middle">
+          {target} ({metric} scores)
+        </text>
+        {p.x.map((x, i) => (
+          <circle key={i} className={`nca-point ${peers.has(`${x}|${p.y[i]}`) ? 'peer' : ''} ${hover === i ? 'on' : ''}`} cx={px(x)} cy={py(p.y[i])} r={4} />
+        ))}
+        <path className="nca-ce" d={ceStepPath(p, px, py)} />
+        {cr && <line className="nca-cr" x1={px(cr[0])} y1={py(cr[1])} x2={px(cr[2])} y2={py(cr[3])} />}
+        {p.x.map((x, i) => (
+          <circle key={`h${i}`} className="ipma-hit" cx={px(x)} cy={py(p.y[i])} r={7} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} />
+        ))}
+      </svg>
+      {hover !== null && (
+        <div
+          className="chart-tip"
+          style={{ left: `${(px(hx) / W) * 100}%`, top: `${(py(hy) / H) * 100}%`, transform: px(hx) > W * 0.6 ? 'translate(calc(-100% - 14px), -50%)' : 'translate(14px, -50%)' }}
+        >
+          <b>Case {hover + 1}</b>
+          <div className="row" style={{ gap: 6 }}>
+            <span>{p.condition}</span>
+            <span className="spacer" />
+            <span className="mono">{hx.toFixed(decimals)}</span>
+          </div>
+          <div className="row" style={{ gap: 6 }}>
+            <span>{target}</span>
+            <span className="spacer" />
+            <span className="mono">{hy.toFixed(decimals)}</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function NcaPlotsView({ nca, decimals }: { nca: NcaPlots; decimals: number }) {
+  const [k, setK] = useState(0);
+  const p = nca.plots[Math.min(k, nca.plots.length - 1)];
+  if (!p) return <div className="welcome">No condition to show.</div>;
+  return (
+    <div className="table-wrap">
+      <div className="row" style={{ marginBottom: 10, flexWrap: 'wrap', gap: 12 }}>
+        {nca.plots.length <= 8 ? (
+          <div className="seg" role="group" aria-label="Condition">
+            {nca.plots.map((x, i) => (
+              <button key={x.condition} type="button" className={i === k ? 'on' : ''} onClick={() => setK(i)}>
+                {x.condition}
+              </button>
+            ))}
+          </div>
+        ) : (
+          <select className="select" value={k} onChange={(e) => setK(Number(e.target.value))} aria-label="Condition">
+            {nca.plots.map((x, i) => (
+              <option key={x.condition} value={i}>
+                {x.condition}
+              </option>
+            ))}
+          </select>
+        )}
+        <span className="legend">
+          <span>
+            <span className="sw nca-ce" />
+            CE-FDH (d = {Number.isFinite(p.dCe) ? p.dCe.toFixed(decimals) : '–'})
+          </span>
+          <span>
+            <span className="sw nca-cr" />
+            CR-FDH (d = {Number.isFinite(p.dCr) ? p.dCr.toFixed(decimals) : '–'})
+          </span>
+        </span>
+      </div>
+      <NcaChart p={p} target={nca.target} metric={nca.metric} decimals={decimals} />
+      <p className="muted" style={{ fontSize: 12 }}>
+        Each point is a case. The dotted rectangle is the scope (observed minimum and maximum of {p.condition} and {nca.target}); the empty area above the ceiling line is the ceiling
+        zone, and d = ceiling zone / scope. Filled points are the CE-FDH peers. Values are listed in the tables of this report.
       </p>
     </div>
   );

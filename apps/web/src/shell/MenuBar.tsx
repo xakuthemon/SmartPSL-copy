@@ -66,7 +66,7 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
   {
     title: 'Validity',
     items: [
-      { label: 'Confirmatory tetrad analysis (CTA-PLS)', phase: 5 },
+      { label: 'Confirmatory tetrad analysis (CTA-PLS)', proc: 'cta' },
       { label: 'Confirmatory composite analysis (checklist)' },
     ],
   },
@@ -76,12 +76,12 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
       { label: 'Bootstrap multigroup analysis (MGA)', proc: 'mga' },
       { label: 'Permutation multigroup analysis', proc: 'permutation' },
       { label: 'Measurement invariance of composites (MICOM)', proc: 'permutation' },
-      { label: 'Finite mixture segmentation (FIMIX-PLS)', phase: 5 },
-      { label: 'Prediction-oriented segmentation (PLS-POS)', phase: 5 },
+      { label: 'Finite mixture segmentation (FIMIX-PLS)', proc: 'fimix' },
+      { label: 'Prediction-oriented segmentation (PLS-POS)', proc: 'pos' },
     ],
   },
   { title: 'Importance-performance', items: [{ label: 'Importance-performance map analysis (IPMA)', proc: 'ipma' }] },
-  { title: 'Necessary conditions', items: [{ label: 'Necessary condition analysis (NCA)', phase: 5 }] },
+  { title: 'Necessary conditions', items: [{ label: 'Necessary condition analysis (NCA)', proc: 'nca' }] },
   {
     title: 'Other methods',
     items: [

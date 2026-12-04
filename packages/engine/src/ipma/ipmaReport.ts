@@ -88,6 +88,7 @@ export function buildIpmaReport(run: PlsRun, ipma: IpmaResult, title: string, da
     ['Rescaling', '(x − min) / (max − min) · 100'],
     ['Missing value treatment', SETTING_LABELS.missing[run.prepared.treatment]],
     ['Number of observations used', run.prepared.n],
+    ['Weighting vector', run.prepared.weightName ?? '–'],
     ['Weighting scheme', SETTING_LABELS.weightingScheme[s.weightingScheme]],
     ['Maximum number of iterations', s.maxIterations],
     ['Stop criterion', `10^-${s.stopCriterionExponent}`],

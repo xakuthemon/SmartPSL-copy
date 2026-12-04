@@ -197,3 +197,72 @@ specification states · **design** – our own product decision (no numerical ef
 | G15 | Consistent versions | Consistent bootstrap MGA and consistent permutation estimate every group, subsample and permutation with PLSc (dialog's PLSc settings). MICOM uses the composites, which PLSc does not change, so it equals the PLS-SEM result. | spec; [VERIFY] |
 | G16 | Parallel processing | Bootstrap MGA: the groups run one after the other, their subsamples in parallel workers. Permutations run in parallel workers. Results do not depend on the number of workers. | design |
 | G17 | Reports | Bootstrap MGA: per parameter group the PLS-MGA, parametric and Welch–Satterthwaite tables, bootstrap results per group, settings, group sizes, execution log. Permutation: permutation test per parameter group, MICOM steps 2, 3a, 3b and a summary per pair. With more than two groups each table has one block of columns per pair. | design |
+
+## 16. Weighted PLS (WPLS)
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| W1 | Weights | A numeric column of the dataset that is not an indicator of the model (Weighting tab). Weights are rescaled to sum to the number of cases n; weighted mean = Σwx/n, weighted variance = Σw(x − m)²/(n − 1). Unit (or any constant) weights give the unweighted results exactly. Correlations, and so every scale-free statistic, do not depend on the rescaling. | [VERIFY] normalization and variance divisor (affects only unstandardized SDs and scores) |
+| W2 | Where weights act | Indicator means, SDs and correlations (and so outer weights, loadings, paths, R², f², VIF, reliability, HTMT, fit), construct scores (weighted standardization), regressions of derived columns (orthogonalized interaction terms), unstandardized results (weighted means for intercepts) and IPMA (weighted performance means). n-based statistics (adjusted R², BIC, AIC, GM, chi-square) use n = number of cases. | spec (Becker & Ismail 2016) |
+| W3 | Missing values | Cases without a weight are excluded (reported in the log). Mean replacement uses weighted means; casewise deletion as usual; pairwise deletion is refused with weights. Negative weights are refused; zero weights are allowed (the case stays in n but has no influence). | [VERIFY] zero weights in n |
+| W4 | Bootstrapping | Each subsample draws cases with equal probability (as unweighted bootstrapping); the drawn cases carry their weights, rescaled to sum to n in the subsample. The jackknife for BCa drops cases with their weights. | [VERIFY] (weight-proportional resampling is the alternative) |
+| W5 | Scope | PLS-SEM algorithm, consistent PLS-SEM, bootstrapping, consistent bootstrapping and IPMA. The other procedures (copula, PLSpredict, CVPAT, model comparison, multigroup analyses, phase-5 segmentation, NCA, CTA) are unweighted; their Weighting tab is disabled. | [VERIFY] list |
+| W6 | Validation | With integer weights, WPLS equals unweighted PLS on the data with each case repeated weight times; the NumPy reference uses that property (no weighted code) for every scale-free statistic, and weighted formulas for scores and n-based statistics. | design |
+
+## 17. Necessary condition analysis (NCA)
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| N1 | Outcome and conditions | Outcome Y = scores of the target construct; conditions X = all its predecessors (default) or the direct predecessors, each analysed bivariately. Interaction / quadratic terms are not conditions. | [VERIFY] default (all vs direct) |
+| N2 | Scores | Unstandardized construct scores (default; weights w/SD normalized to sum to 1, raw indicators) or rescaled 0–100 scores (IPMA ranges). Both are positive affine transformations of each other, so d, accuracy, fit, p values and the percentage / percentile bottleneck tables are identical; actual values, slope and intercept differ. | [VERIFY] default |
+| N3 | Scope | Empirical: observed minimum and maximum of X and Y. No theoretical scope. | [VERIFY] |
+| N4 | CE-FDH | Peers: cases ordered by X ascending (ties: Y descending); a case is a peer if its Y exceeds the Y of every case before it. Ceiling zone = Σ (x_{k+1} − x_k)(y_max − y_k) over the peers (the last peer has y = y_max). Accuracy 100 %. | spec (Dul 2016) |
+| N5 | CR-FDH | OLS line through the CE-FDH peers; ceiling zone = area of the scope above the line, the line clipped to [y_min, y_max]. Undefined (shown empty) when there is a single peer. | spec (Dul 2016) |
+| N6 | Accuracy, fit | Accuracy = percentage of cases with Y ≤ ceiling (Y − ceiling ≤ 10⁻¹⁰ · Y range counts as on the line); cases above reported. Fit = 100 − \|d − d(CE-FDH)\| / d(CE-FDH) · 100. | [VERIFY] tolerance |
+| N7 | Bottleneck tables | steps (default 10) outcome levels: k/steps of the Y range (the last level is the maximum) or the k/steps percentiles of Y (linear interpolation, type 7). Required X: CE-FDH = X of the first peer with Y ≥ level; CR-FDH = (level − intercept) / slope. NN if the required X ≤ X minimum (not necessary), NA if it exceeds the X maximum. X shown as percentage of range (default), actual value, or percentile = percentage of cases with X below the required level. | [VERIFY] percentile definitions |
+| N8 | Permutation test | Dul et al. (2020): Y is permuted (Fisher–Yates with the stream (seed, r)) and every condition is paired with the same permuted Y; p = share of permuted d ≥ observed d (no +1 correction), separately for CE-FDH and CR-FDH. Default 10,000 permutations, fixed seed 1, α = 0.05; 0 permutations = no test. | [VERIFY] default count, p definition |
+| N9 | Validation | Independent NumPy formulas (ceiling as max{y : x_i ≤ x}, numerical integration of the clipped line, bottleneck as min{x : y ≥ level}) agree to ~1e-12. The R package NCA could not be installed in the build environment; `Rscript tools/reference/nca_check.R` writes its results next to the test fixtures and `phase5.test.ts` then compares them automatically. | [VERIFY] against R NCA |
+
+## 18. Confirmatory tetrad analysis (CTA-PLS)
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| C1 | Constructs | Every construct of the model with 4 to 25 indicators, reflective or formative; the others are listed in the log as not tested. Interaction / quadratic terms and constructs measured by scores of an earlier stage are not tested. | [VERIFY] bounds |
+| C2 | Tetrads | τ(a,b,c,d) = r_ab·r_cd − r_ac·r_bd on the indicator correlations (standardized data, missing values treated as in the dialog; pairwise deletion uses pairwise correlations). | [VERIFY] correlations vs covariances |
+| C3 | Non-redundant set | K(K − 3)/2 tetrads per construct (Bollen & Ting 1993). Quadruples a < b < c < d in colexicographic order (indicators added one at a time), three tetrads each: (a,b,c,d), (a,c,d,b), (a,d,b,c); a tetrad is kept if it raises the rank of the Jacobian of the kept tetrads at a generic one-factor correlation matrix. The result is, for each further indicator j: (1,2,3,j), (1,3,j,2) and (1,2,h,j) for h = 4, …, j − 1. | [VERIFY] which non-redundant set SmartPLS lists |
+| C4 | Bootstrapping | The subsamples of the bootstrapping procedure (same random streams as bootstrapping with the same seed; subsamples, seed and α on the CTA-PLS tab, default 10,000, seed 1, α = 0.05); every subsample recomputes the indicator correlations and the tetrads (no PLS estimation is needed). | [VERIFY] default 10,000 |
+| C5 | Statistics | O, M, SD (divisor B − 1), t = \|O/SD\|, two-tailed p from Student's t with B − 1 df, bias = M − O. | as B5 |
+| C6 | Intervals and decision | Bonferroni: α_adj = α / m (m = number of tetrads of the construct), bounds at α_adj/2 and 1 − α_adj/2; bias-corrected (default) or percentile. A tetrad is ≠ 0 if its adjusted interval excludes zero; one such tetrad rejects the reflective measurement model (Gudergan et al. 2008). | [VERIFY] BC as default, α = 0.05 |
+| C7 | Weights | CTA-PLS is unweighted (W5). | design |
+
+## 19. FIMIX-PLS
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| F1 | Input | The construct scores of the PLS-SEM estimation on the full sample (path weighting etc. from the dialog). Default: unstandardized scores (indicators × rescaled outer weights) with segment-specific intercepts; option: standardized scores, with or without intercepts. | [VERIFY] default metric and intercepts |
+| F2 | Mixture | Every endogenous construct is regressed on its predecessors in every segment; residuals are normal with segment- and construct-specific variance ψ (no residual covariances); mixing proportions ρ_k. | Hahn et al. 2002 |
+| F3 | EM | Start from random membership probabilities: u_ik ~ U(0, 1) from the stream (seed, repetition), rows normalized. Each iteration: M-step (ρ_k = mean probability; weighted least squares; ψ = weighted mean squared residual), then E-step (Bayes, log-sum-exp). Stop when \|ΔLnL\| < 10^-X (default X = 10) or after the maximum number of iterations (default 5000). | [VERIFY] defaults 5000 / 10^-10, random start |
+| F4 | Repetitions | Default 10 repetitions; the one with the highest LnL is kept (ties: the earlier one). A repetition whose segment becomes empty or degenerate (ψ → 0, singular regression) fails and is listed. | [VERIFY] default 10 |
+| F5 | Segment order | Segments are numbered by ρ, largest first. | [VERIFY] |
+| F6 | Parameters | (K − 1) + K × (number of paths + number of endogenous constructs [ψ] + number of endogenous constructs [intercepts, if any]). | [VERIFY] whether intercepts and ψ are counted |
+| F7 | Fit indices | AIC = −2LnL + 2P; AIC3 (3P); AIC4 (4P); BIC (P·ln N); CAIC (P·(ln N + 1)); HQ (2P·ln ln N); MDL5 (5P·ln N); EN = 1 − Σ−p·ln p / (N ln K); NFI = (K Σp² − N) / (N(K − 1)); NEC = Σ−p·ln p / (LnL_K − LnL_1). EN, NFI and NEC are undefined for K = 1. | Sarstedt et al. 2011 |
+| F8 | Assignment | Segment sizes are reported as ρ and as the number of cases whose highest membership probability is in the segment (ties: lower segment number). | design |
+| F9 | R² | Segment R² = 1 − weighted SSE / weighted SST (weights = membership probabilities). | [VERIFY] |
+| F10 | Scope | Not available with a weighting vector, nor for models with interaction / quadratic terms or two-stage HOCs (their scores have no measurement scale of their own). | design |
+
+Validation: EM, fit indices, segment parameters and membership probabilities match the NumPy reference (`tools/reference/phase5_reference.py`, same random starts) for K = 1, 2, 3 and a standardized / no-intercept variant; max |diff| 1e-10. The iteration at which \|ΔLnL\| < 10^-X is met may differ by one between implementations (rounding at LnL ≈ −1700).
+
+## 20. PLS-POS
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| P1 | Initial separation | Random (default): cases shuffled with the stream (seed, 0) and dealt to the segments in turn (balanced sizes). FIMIX-PLS: the FIMIX solution with the same number of segments (the model's FIMIX-PLS settings: iterations, stop criterion, repetitions, seed), each case in its maximum-probability segment. Pre-segmentation variable: one segment per distinct value (sorted). | [VERIFY] balanced random start |
+| P2 | Segment estimation | PLS-SEM (settings of the dialog) on the cases of each segment, standardized within the segment. | Becker et al. 2013 |
+| P3 | Distance | Case i to segment k: the case is scored with segment k's indicator means, SDs and outer weights; distance = Σ over the objective's endogenous constructs of the squared structural residual (score − Σ path · predecessor score). | [VERIFY] SmartPLS distance measure |
+| P4 | Hill-climbing | Each iteration computes all distances, lists the cases that are closer to another segment (gain = own distance − smallest other distance > 0), sorts them by gain (largest first; ties by case number) and tries them in this order up to the search depth (default = N). A move re-estimates the two segments and is kept only if the objective rises by more than 10^-10; otherwise it is undone. Stop: an iteration keeps no move, or the maximum number of iterations (default 1000). | [VERIFY] candidate order, acceptance rule |
+| P5 | Objective | Sum of the R² of all endogenous constructs (default) or the R² of a target construct; summed over the segments, each weighted by its relative size (default) or unweighted. | [VERIFY] weighting default |
+| P6 | Minimum segment size | Default: ten times the largest number of arrows pointing at a construct (formative indicators or structural predictors) — 50 for the demo model; can be set. A move that would shrink a segment below it is skipped. A balanced random start always meets it; a FIMIX or pre-segmentation start may not: such a segment can gain but not lose cases (warning in the log). Segments need at least 3 cases. | [VERIFY] |
+| P7 | Segment order | Final segments are numbered by size, largest first (ties: earlier segment). | design |
+| P8 | Models | Not available for models with interaction / quadratic terms or two-stage HOCs, and not with a weighting vector. | design |
+
+Validation: the whole hill-climbing path (moves per iteration, objective after each iteration), the final partition and the segment-specific paths, R² and loadings match the NumPy reference for random, target-construct/unweighted/limited-depth and FIMIX starts; max |diff| 2e-15.

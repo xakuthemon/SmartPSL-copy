@@ -4,7 +4,7 @@ Browser-based workbench for structural equation modeling with partial least squa
 All data and calculations stay on your computer: the app runs entirely in the browser and stores
 projects in the browser's IndexedDB.
 
-**Status: phase 4** — data import, PLS-SEM algorithm with all standard results and quality
+**Status: phase 5** — data import, PLS-SEM algorithm with all standard results and quality
 criteria, bootstrapping, consistent PLS-SEM (PLSc) and consistent bootstrapping, moderation
 (two-stage, product indicator, orthogonalizing; two- and three-way) and quadratic effects with
 simple slope plots, higher-order constructs (repeated indicators, extended repeated indicators,
@@ -13,8 +13,12 @@ the minimum sample size (inverse square root method), PLSpredict, the cross-vali
 ability test (CVPAT, against benchmarks and a competing model), model comparison with
 information criteria and Akaike weights, bootstrap multigroup analysis (PLS-MGA, parametric and
 Welch–Satterthwaite tests), the permutation multigroup test with the measurement invariance of
-composites (MICOM), and the consistent (PLSc) versions of both multigroup procedures. Later
-procedures are listed in the *Calculate* menu with their phase.
+composites (MICOM), the consistent (PLSc) versions of both multigroup procedures, weighted
+PLS-SEM (WPLS, case weights in the *Weighting* tab), finite mixture segmentation (FIMIX-PLS),
+prediction-oriented segmentation (PLS-POS), confirmatory tetrad analysis (CTA-PLS) and
+necessary condition analysis (NCA, CE-FDH and CR-FDH ceilings, bottleneck tables, permutation
+test, scatter plots with ceiling lines). Later procedures are listed in the *Calculate* menu
+with their phase.
 
 ## Quick start
 
@@ -58,6 +62,9 @@ packages/engine/        calculation engine, pure TypeScript, no UI code
   src/sampleSize/       minimum sample size (inverse square root method)
   src/predict/          PLSpredict, CVPAT, model comparison
   src/groups/           data groups, bootstrap MGA, permutation test, MICOM
+  src/segmentation/     FIMIX-PLS and PLS-POS
+  src/cta/              confirmatory tetrad analysis (CTA-PLS)
+  src/nca/              necessary condition analysis (NCA)
   src/bootstrap/        resampling, summaries, confidence intervals, report builder
   src/report/           report tables and navigation
   test/                 unit tests, reference tests, golden-file harness
@@ -96,6 +103,16 @@ npm run typecheck        # engine and web app
   bootstrap summaries, PLS-MGA, parametric and Welch–Satterthwaite tests), the permutation test
   with MICOM steps 2 and 3, and the consistent permutation test, all with identical random draws;
   table in `packages/engine/phase4-comparison.csv` (git-ignored).
+- **Phase-5 reference tests** (`tools/reference/phase5_reference.py`, fixture
+  `packages/engine/test/fixtures/reference_phase5.json`) cover WPLS (integer weights against
+  unweighted PLS on replicated cases, also PLSc, IPMA and bootstrapping), NCA (ceilings, effect
+  sizes, accuracy, fit, bottleneck tables, permutation p values), CTA-PLS (non-redundant
+  tetrads, bootstrap statistics, Bonferroni-adjusted intervals), FIMIX-PLS (EM from the same
+  random starts, fit indices, segment parameters, membership probabilities) and PLS-POS (the
+  whole hill-climbing path and the final partition); table in
+  `packages/engine/phase5-comparison.csv` (git-ignored). An optional check against the R
+  package NCA: run `Rscript tools/reference/nca_check.R` (needs R with the package `NCA`); the
+  test picks up its output automatically.
 - **Golden tests** compare every number of SmartPLS 4 Excel exports placed in
   `golden/<case>/` with our report. Format and tolerances: [golden/README.md](golden/README.md).
 
@@ -106,6 +123,7 @@ python3 -I tools/reference/pls_reference.py packages/engine/test/fixtures/retail
 python3 -I tools/reference/phase2_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase2.json
 python3 -I tools/reference/phase3_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase3.json
 python3 -I tools/reference/phase4_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase4.json
+python3 -I tools/reference/phase5_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase5.json
 ```
 
 ## Numerical decisions
