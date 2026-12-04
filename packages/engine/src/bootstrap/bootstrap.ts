@@ -204,8 +204,15 @@ export function drawIndices(seed: number, b: number, n: number, out: Int32Array)
   for (let i = 0; i < n; i++) out[i] = rng.nextInt(n);
 }
 
-/** Estimate the model on the given rows; scores are computed on demand. */
-function estimateRows(ctx: BootstrapContext, rows: ArrayLike<number>): { est: PlsEstimates; aux: ExtractAux } {
+/** What a row-subset estimation needs (bootstrap and permutation contexts). */
+export interface RowEstimationContext {
+  job: { plan: EstimationPlan; raw: RawData; plsSettings: PlsAlgorithmSettings; consistent: boolean; amount: ResultsAmount; analysis?: BootstrapAnalysis };
+  core: CoreModel;
+  simple: boolean;
+}
+
+/** Estimate the model on the given rows (with repetitions allowed); scores are computed on demand. */
+export function estimateRows(ctx: RowEstimationContext, rows: ArrayLike<number>): { est: PlsEstimates; aux: ExtractAux } {
   const { job } = ctx;
   const n = rows.length;
   const htmt2 = job.amount === 'complete';
@@ -339,10 +346,10 @@ export function runJackknife(ctx: BootstrapContext, start: number, count: number
   return out;
 }
 
-/** Build the job (incl. Bollen–Stine transformed data) from an original PLS run. */
-export function createBootstrapJob(run: PlsRun, settings: BootstrapSettings, seed: number, analysis?: BootstrapAnalysis): BootstrapJob {
+/** Build the job (incl. Bollen–Stine transformed data unless `withFit` is false) from an original PLS run. */
+export function createBootstrapJob(run: PlsRun, settings: BootstrapSettings, seed: number, analysis?: BootstrapAnalysis, withFit = true): BootstrapJob {
   let bollenStine: BootstrapJob['bollenStine'] = null;
-  if (run.estimates.fit && run.prepared.treatment !== 'pairwise' && isSimplePlan(run.plan) && !analysis) {
+  if (withFit && run.estimates.fit && run.prepared.treatment !== 'pairwise' && isSimplePlan(run.plan) && !analysis) {
     const S = run.estimates.S;
     const Sm = symPower(S, -0.5);
     const tr = (Sigma: Mat) => {

@@ -4,15 +4,17 @@ Browser-based workbench for structural equation modeling with partial least squa
 All data and calculations stay on your computer: the app runs entirely in the browser and stores
 projects in the browser's IndexedDB.
 
-**Status: phase 3** — data import, PLS-SEM algorithm with all standard results and quality
+**Status: phase 4** — data import, PLS-SEM algorithm with all standard results and quality
 criteria, bootstrapping, consistent PLS-SEM (PLSc) and consistent bootstrapping, moderation
 (two-stage, product indicator, orthogonalizing; two- and three-way) and quadratic effects with
 simple slope plots, higher-order constructs (repeated indicators, extended repeated indicators,
 embedded and disjoint two-stage), Gaussian copulas, importance-performance map analysis (IPMA),
 the minimum sample size (inverse square root method), PLSpredict, the cross-validated predictive
-ability test (CVPAT, against benchmarks and a competing model) and model comparison with
-information criteria and Akaike weights. Later procedures are listed in the *Calculate* menu
-with their phase.
+ability test (CVPAT, against benchmarks and a competing model), model comparison with
+information criteria and Akaike weights, bootstrap multigroup analysis (PLS-MGA, parametric and
+Welch–Satterthwaite tests), the permutation multigroup test with the measurement invariance of
+composites (MICOM), and the consistent (PLSc) versions of both multigroup procedures. Later
+procedures are listed in the *Calculate* menu with their phase.
 
 ## Quick start
 
@@ -55,6 +57,7 @@ packages/engine/        calculation engine, pure TypeScript, no UI code
   src/ipma/             importance-performance map analysis
   src/sampleSize/       minimum sample size (inverse square root method)
   src/predict/          PLSpredict, CVPAT, model comparison
+  src/groups/           data groups, bootstrap MGA, permutation test, MICOM
   src/bootstrap/        resampling, summaries, confidence intervals, report builder
   src/report/           report tables and navigation
   test/                 unit tests, reference tests, golden-file harness
@@ -88,6 +91,11 @@ npm run typecheck        # engine and web app
   (EA and DA, both repetition aggregations, casewise deletion), CVPAT against IA, LM and a
   competing model, and model comparison; table in `packages/engine/phase3-comparison.csv`
   (git-ignored).
+- **Phase-4 reference tests** (`tools/reference/phase4_reference.py`, fixture
+  `packages/engine/test/fixtures/reference_phase4.json`) cover the bootstrap MGA (group-wise
+  bootstrap summaries, PLS-MGA, parametric and Welch–Satterthwaite tests), the permutation test
+  with MICOM steps 2 and 3, and the consistent permutation test, all with identical random draws;
+  table in `packages/engine/phase4-comparison.csv` (git-ignored).
 - **Golden tests** compare every number of SmartPLS 4 Excel exports placed in
   `golden/<case>/` with our report. Format and tolerances: [golden/README.md](golden/README.md).
 
@@ -97,6 +105,7 @@ To regenerate the reference fixture (needs Python 3 with NumPy and SciPy):
 python3 -I tools/reference/pls_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference.json
 python3 -I tools/reference/phase2_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase2.json
 python3 -I tools/reference/phase3_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase3.json
+python3 -I tools/reference/phase4_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase4.json
 ```
 
 ## Numerical decisions

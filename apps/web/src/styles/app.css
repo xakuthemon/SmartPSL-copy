@@ -152,6 +152,9 @@ table.grid { border-collapse: separate; border-spacing: 0; font-size: 12.5px; }
 table.grid th, table.grid td { padding: 3px 10px; border-bottom: 1px solid var(--border); border-right: 1px solid var(--border); white-space: nowrap; }
 table.grid thead th { position: sticky; top: 0; background: var(--surface-2); z-index: 2; font-weight: 600; text-align: right; cursor: default; }
 table.grid thead th.sortable { cursor: pointer; }
+table.grid thead th { vertical-align: bottom; }
+/* long column labels (group comparisons) wrap instead of widening the column */
+table.grid thead .th-label.wrap { display: inline-block; min-width: 120px; max-width: 190px; white-space: normal; }
 table.grid thead th.sortable:hover { color: var(--primary); }
 table.grid thead th:first-child, table.grid tbody th { position: sticky; left: 0; text-align: left; background: var(--surface-2); z-index: 1; font-weight: 500; }
 table.grid thead th:first-child { z-index: 3; }

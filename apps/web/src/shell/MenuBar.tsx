@@ -50,6 +50,8 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
     items: [
       { label: 'Consistent PLS-SEM algorithm (PLSc)', proc: 'plsc' },
       { label: 'Consistent bootstrapping', proc: 'cbootstrap' },
+      { label: 'Consistent bootstrap multigroup analysis', proc: 'cmga' },
+      { label: 'Consistent permutation multigroup analysis', proc: 'cpermutation' },
     ],
   },
   {
@@ -71,9 +73,9 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
   {
     title: 'Groups and heterogeneity',
     items: [
-      { label: 'Bootstrap multigroup analysis (MGA)', phase: 4 },
-      { label: 'Permutation multigroup analysis', phase: 4 },
-      { label: 'Measurement invariance of composites (MICOM)', phase: 4 },
+      { label: 'Bootstrap multigroup analysis (MGA)', proc: 'mga' },
+      { label: 'Permutation multigroup analysis', proc: 'permutation' },
+      { label: 'Measurement invariance of composites (MICOM)', proc: 'permutation' },
       { label: 'Finite mixture segmentation (FIMIX-PLS)', phase: 5 },
       { label: 'Prediction-oriented segmentation (PLS-POS)', phase: 5 },
     ],

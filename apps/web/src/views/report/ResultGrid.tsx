@@ -44,8 +44,10 @@ export function ResultGrid({ t, decimals, alpha, sort, onSort }: { t: ResultTabl
             </th>
             {t.cols.map((c, j) => (
               <th key={j} className="sortable" onClick={() => click(j)} title="Sort">
-                {c}
-                {arrow(j)}
+                <span className={c.length > 24 ? 'th-label wrap' : 'th-label'}>
+                  {c}
+                  {arrow(j)}
+                </span>
               </th>
             ))}
           </tr>

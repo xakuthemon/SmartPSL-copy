@@ -15,6 +15,7 @@ export type ThresholdRule =
   | 'pvalue' // < alpha
   | 'srmr' // < 0.08
   | 'q2' // Q²predict > 0
+  | 'pmga' // PLS-MGA one-tailed p: significant if p < α or p > 1 − α
   | 'none';
 
 export interface MatrixSpec {
@@ -73,7 +74,21 @@ export interface DiagramOverlay {
   outer: Record<string, Record<string, number>>;
 }
 
-export type ProcedureId = 'pls' | 'plsc' | 'bootstrap' | 'cbootstrap' | 'copula' | 'ipma' | 'sampleSize' | 'predict' | 'cvpat' | 'modelComparison';
+export type ProcedureId =
+  | 'pls'
+  | 'plsc'
+  | 'bootstrap'
+  | 'cbootstrap'
+  | 'copula'
+  | 'ipma'
+  | 'sampleSize'
+  | 'predict'
+  | 'cvpat'
+  | 'modelComparison'
+  | 'mga'
+  | 'cmga'
+  | 'permutation'
+  | 'cpermutation';
 
 /** Simple slope analysis of a two-way interaction (Y on X at moderator M = -1 SD, mean, +1 SD). */
 export interface SimpleSlope {

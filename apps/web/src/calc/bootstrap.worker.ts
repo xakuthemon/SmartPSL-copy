@@ -1,12 +1,26 @@
 /// <reference lib="webworker" />
-import { createBootstrapContext, runJackknife, runSubsamples, type BootstrapContext, type BootstrapJob } from '@latentis/engine';
+import {
+  createBootstrapContext,
+  createPermutationContext,
+  runJackknife,
+  runPermutations,
+  runSubsamples,
+  type BootstrapContext,
+  type BootstrapJob,
+  type PermutationContext,
+  type PermutationJob,
+} from '@latentis/engine';
 
+/** Bootstrap subsamples and jackknife (init / chunk / jack) or permutations of two groups (pinit / pchunk). */
 type Msg =
   | { type: 'init'; job: BootstrapJob; original: Float64Array | null }
   | { type: 'chunk'; start: number; count: number }
-  | { type: 'jack'; start: number; count: number };
+  | { type: 'jack'; start: number; count: number }
+  | { type: 'pinit'; job: PermutationJob }
+  | { type: 'pchunk'; start: number; count: number };
 
 let ctx: BootstrapContext | null = null;
+let pctx: PermutationContext | null = null;
 let original: Float64Array | null = null;
 
 self.onmessage = (e: MessageEvent<Msg>) => {
@@ -16,6 +30,21 @@ self.onmessage = (e: MessageEvent<Msg>) => {
       ctx = createBootstrapContext(m.job);
       original = m.original;
       (self as unknown as Worker).postMessage({ type: 'ready' });
+      return;
+    }
+    if (m.type === 'pinit') {
+      pctx = createPermutationContext(m.job);
+      (self as unknown as Worker).postMessage({ type: 'ready' });
+      return;
+    }
+    if (m.type === 'pchunk') {
+      if (!pctx) throw new Error('worker not initialised');
+      let last = 0;
+      const res = runPermutations(pctx, m.start, m.count, (done) => {
+        (self as unknown as Worker).postMessage({ type: 'progress', delta: done - last });
+        last = done;
+      });
+      (self as unknown as Worker).postMessage({ type: 'pchunk', ...res }, [res.values.buffer]);
       return;
     }
     if (!ctx) throw new Error('worker not initialised');

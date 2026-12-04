@@ -1,5 +1,13 @@
 import { create } from 'zustand';
-import { DEFAULT_BOOTSTRAP_SETTINGS, DEFAULT_PLS_SETTINGS, DEFAULT_PREDICT_SETTINGS, DEFAULT_SAMPLE_SIZE_SETTINGS, type ImportSettings, type ProcedureId } from '@latentis/engine';
+import {
+  DEFAULT_BOOTSTRAP_SETTINGS,
+  DEFAULT_PERMUTATION_SETTINGS,
+  DEFAULT_PLS_SETTINGS,
+  DEFAULT_PREDICT_SETTINGS,
+  DEFAULT_SAMPLE_SIZE_SETTINGS,
+  type ImportSettings,
+  type ProcedureId,
+} from '@latentis/engine';
 import { hasDiagramResults } from '../calc/procedures';
 import { uid } from '../util/id';
 import type { CalcSettings, DatasetItem, DisplayOptions, ModelContent, ModelItem, Project, ReportItem, Tab, TabKind, UIConstruct } from './types';
@@ -98,6 +106,8 @@ export const DEFAULT_CALC: CalcSettings = {
   predict: { ...DEFAULT_PREDICT_SETTINGS, seedMode: 'fixed' },
   cvpat: { compareWith: '', alpha: 0.05 },
   modelComparison: { others: [], target: '' },
+  groups: { selected: [] },
+  permutation: { ...DEFAULT_PERMUTATION_SETTINGS },
 };
 
 /** Defaults overlaid with the settings remembered for a model. */
@@ -114,6 +124,8 @@ export function mergeCalcSettings(last?: Partial<CalcSettings>): CalcSettings {
     predict: { ...DEFAULT_CALC.predict, ...last?.predict },
     cvpat: { ...DEFAULT_CALC.cvpat, ...last?.cvpat },
     modelComparison: { ...DEFAULT_CALC.modelComparison, ...last?.modelComparison },
+    groups: { ...DEFAULT_CALC.groups, ...last?.groups },
+    permutation: { ...DEFAULT_CALC.permutation, ...last?.permutation },
   };
 }
 

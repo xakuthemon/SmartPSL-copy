@@ -107,7 +107,7 @@ function Legend({ t, alpha }: { t: ResultTable; alpha: number }) {
         <span className="sw" style={{ background: 'var(--bad-bg)', border: '1px solid var(--bad-fg)' }} />
         does not meet
       </span>
-      <span>{rules.map((r) => (r === 'pvalue' ? `p < ${alpha}` : r === 'srmr' ? 'SRMR < 0.08' : RULE_TEXT[r])).join(' · ')}</span>
+      <span>{rules.map((r) => (r === 'pvalue' ? `p < ${alpha}` : r === 'pmga' ? `1-tailed p < ${alpha} or > ${1 - alpha}` : r === 'srmr' ? 'SRMR < 0.08' : RULE_TEXT[r])).join(' · ')}</span>
     </div>
   );
 }

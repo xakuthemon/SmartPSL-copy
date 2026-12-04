@@ -26,6 +26,8 @@ export function thresholdClass(rule: ThresholdRule | undefined, v: Cell, alpha =
       return v >= 0.35 ? 'good' : v >= 0.15 ? 'good' : v >= 0.02 ? 'mid' : 'bad';
     case 'pvalue':
       return v < alpha ? 'good' : 'bad';
+    case 'pmga':
+      return v < alpha || v > 1 - alpha ? 'good' : 'bad';
     case 'srmr':
       return v < 0.08 ? 'good' : 'bad';
     case 'q2':

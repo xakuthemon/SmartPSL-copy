@@ -30,7 +30,7 @@ export const GROUP_TITLES: Record<ParamGroup, string> = {
   copula: 'Gaussian copula models',
 };
 
-const GROUP_IDS: Record<ParamGroup, string> = {
+export const GROUP_IDS: Record<ParamGroup, string> = {
   paths: 'pathCoefficients',
   totalIndirect: 'totalIndirectEffects',
   specificIndirect: 'specificIndirectEffects',

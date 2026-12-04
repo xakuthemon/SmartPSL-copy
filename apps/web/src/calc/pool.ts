@@ -1,4 +1,4 @@
-import type { BootstrapJob } from '@latentis/engine';
+import type { BootstrapJob, PermutationJob } from '@latentis/engine';
 
 export interface PoolResult {
   values: Float64Array;
@@ -83,6 +83,61 @@ export function runBootstrapPool(
         } else if (m.type === 'error') finish(new Error(m.message));
       };
       w.postMessage({ type: 'init', job, original });
+    }
+  });
+}
+
+/**
+ * Runs the permutations of one pair of groups in a pool of Web Workers. Permutation p always uses
+ * the same random stream, so the result does not depend on the number of workers.
+ */
+export function runPermutationPool(
+  job: PermutationJob,
+  count: number,
+  Q: number,
+  opts: { workers: number; onProgress: (done: number, total: number) => void; signal: AbortSignal },
+): Promise<{ values: Float64Array; failed: number }> {
+  return new Promise((resolve, reject) => {
+    const nWorkers = Math.max(1, Math.min(opts.workers, count));
+    const workers: Worker[] = [];
+    const values = new Float64Array(count * Q).fill(NaN);
+    const chunk = Math.max(5, Math.min(100, Math.ceil(count / (nWorkers * 8))));
+    const queue: { start: number; count: number }[] = [];
+    for (let s = 0; s < count; s += chunk) queue.push({ start: s, count: Math.min(chunk, count - s) });
+    let done = 0;
+    let failed = 0;
+    let pending = queue.length;
+    let finished = false;
+    const finish = (err?: Error) => {
+      if (finished) return;
+      finished = true;
+      workers.forEach((w) => w.terminate());
+      if (err) reject(err);
+      else resolve({ values, failed });
+    };
+    opts.signal.addEventListener('abort', () => finish(new CancelledError()));
+    const feed = (w: Worker) => {
+      const task = queue.shift();
+      if (task) w.postMessage({ type: 'pchunk', ...task });
+    };
+    for (let i = 0; i < nWorkers; i++) {
+      const w = new Worker(new URL('./bootstrap.worker.ts', import.meta.url), { type: 'module' });
+      workers.push(w);
+      w.onerror = (e) => finish(new Error(e.message || 'Worker error'));
+      w.onmessage = (e: MessageEvent) => {
+        const m = e.data;
+        if (m.type === 'ready') feed(w);
+        else if (m.type === 'progress') {
+          done += m.delta;
+          opts.onProgress(Math.min(done, count), count);
+        } else if (m.type === 'pchunk') {
+          values.set(m.values, m.start * Q);
+          failed += m.failed;
+          if (--pending === 0) finish();
+          else feed(w);
+        } else if (m.type === 'error') finish(new Error(m.message));
+      };
+      w.postMessage({ type: 'pinit', job });
     }
   });
 }

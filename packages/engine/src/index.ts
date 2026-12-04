@@ -24,3 +24,7 @@ export * from './sampleSize/sampleSize';
 export * from './predict/predict';
 export * from './predict/modelComparison';
 export * from './predict/predictReport';
+export * from './groups/groups';
+export * from './groups/mga';
+export * from './groups/permutation';
+export * from './groups/groupsReport';

@@ -1,9 +1,13 @@
 import {
+  analyzeMga,
+  analyzePermutation,
   buildBootstrapReport,
   buildCopulaReport,
   buildCvpatReport,
   buildIpmaReport,
+  buildMgaReport,
   buildModelComparisonReport,
+  buildPermutationReport,
   buildPlsReport,
   buildPredictReport,
   buildSampleSizeReport,
@@ -11,16 +15,29 @@ import {
   computeIpma,
   createBootstrapContext,
   createBootstrapJob,
+  createPermutationContext,
+  createPermutationJob,
   cvRepetition,
   CvpatAccumulator,
+  groupPairs,
+  groupSeed,
+  groupWarnings,
   originalParameters,
+  permutationLayout,
+  permutationOriginal,
+  permutationWarnings,
   PredictAccumulator,
   prepareCv,
   randomSeed,
+  runGroups,
   runPlsAlgorithm,
   type BootstrapAnalysis,
   type BootstrapRaw,
   type CvContext,
+  type GroupBootstrap,
+  type GroupDef,
+  type GroupRun,
+  type PermutationPairResult,
   type PlsAlgorithmSettings,
   type PlsRun,
   type PredictSettings,
@@ -28,12 +45,12 @@ import {
   type RepPrediction,
 } from '@latentis/engine';
 import { findDataset, findModel, useApp } from '../state/store';
-import type { CalcSettings, ModelItem, ReportItem } from '../state/types';
+import type { CalcSettings, DatasetItem, ModelItem, ReportItem } from '../state/types';
 import { uid } from '../util/id';
-import { parsedDataset } from '../data/datasets';
+import { groupRows, parsedDataset } from '../data/datasets';
 import { toModelSpec, validate } from './modelSpec';
-import { CancelledError, runBootstrapPool } from './pool';
-import { isConsistent, isCrossValidation, PROCEDURE_LABEL, usesBootstrap } from './procedures';
+import { CancelledError, runBootstrapPool, runPermutationPool } from './pool';
+import { isConsistent, isCrossValidation, isGroupAnalysis, PROCEDURE_LABEL, usesBootstrap } from './procedures';
 
 function context(modelId: string) {
   const s = useApp.getState();
@@ -246,19 +263,140 @@ export async function calculateBootstrap(
   return rep;
 }
 
+const workerCount = (parallel: boolean) => (parallel ? Math.max(1, Math.min(16, navigator.hardwareConcurrency || 4)) : 1);
+
+/** The selected data groups of the dataset as row subsets, in the order of the dataset's group list. */
+function selectedGroups(dataset: DatasetItem, ids: string[]): GroupDef[] {
+  const chosen = dataset.groups.filter((g) => ids.includes(g.id));
+  if (chosen.length < ids.length) throw new Error('A selected data group no longer exists; check the group selection.');
+  return chosen.map((g) => ({ name: g.name, rows: groupRows(dataset, g).flatMap((inGroup, i) => (inGroup ? [i] : [])) }));
+}
+
+/** Estimate the model in every selected group. */
+function groupRuns(model: ModelItem, dataset: DatasetItem, settings: CalcSettings, consistent: boolean): { defs: GroupDef[]; runs: GroupRun[] } {
+  const defs = selectedGroups(dataset, settings.groups.selected);
+  const runs = runGroups({ data: parsedDataset(dataset), model: toModelSpec(model), settings: plsSettings(settings, consistent), missing: settings.missing, consistent, groups: defs });
+  return { defs, runs };
+}
+
+const groupInfo = (defs: GroupDef[]) => defs.map((g) => ({ name: g.name, rows: g.rows.length }));
+
+/** Bootstrap multigroup analysis: every group bootstrapped on its own random streams, all pairs compared. */
+export async function calculateMga(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal, consistent: boolean): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  onProgress(0, 1, 'Estimating the groups');
+  await yieldToUi();
+  const { defs, runs } = groupRuns(model, dataset, settings, consistent);
+  const bs = { ...settings.bootstrap, ciMethod: 'percentile' as const };
+  if (bs.seedMode === 'random') bs.seed = randomSeed();
+  const B = bs.subsamples;
+  const boots: GroupBootstrap[] = [];
+  for (const [g, r] of runs.entries()) {
+    const job = createBootstrapJob(r.run, bs, groupSeed(bs.seed, g), undefined, false);
+    const ctx = createBootstrapContext(job);
+    const original = originalParameters(ctx, r.run);
+    const res = await runBootstrapPool(job, B, ctx.P, original, {
+      workers: workerCount(bs.parallel),
+      jackknife: false,
+      onProgress: (done) => onProgress(g * B + done, runs.length * B, `Group ${r.name}: bootstrap subsamples`),
+      signal,
+    });
+    boots.push({
+      name: r.name,
+      n: r.run.prepared.n,
+      raw: { B, P: ctx.P, defs: ctx.plan.defs, original, values: res.values, fit: null, originalFit: null, tStar: null, jackknife: null, failed: res.failed },
+    });
+  }
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const mga = analyzeMga(boots, { alpha: bs.alpha, testType: bs.testType }, groupWarnings(defs));
+  const procedure = consistent ? 'cmga' : 'mga';
+  const label = PROCEDURE_LABEL[procedure];
+  const data = buildMgaReport(mga, runs, groupInfo(defs), bs, plsSettings(settings, consistent), settings.missing, consistent, `${model.name} — ${label}`, dataset.name, performance.now() - t0);
+  const rep = makeReport(model, project.id, procedure, `${model.name} (${consistent ? 'Consistent MGA' : 'MGA'}: ${defs.map((d) => d.name).join(', ')})`, dataset.name, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
+/** Permutation multigroup analysis with MICOM: every pair of groups, the same permutations for both. */
+export async function calculatePermutation(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal, consistent: boolean): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const t0 = performance.now();
+  onProgress(0, 1, 'Estimating the groups');
+  await yieldToUi();
+  const { defs, runs } = groupRuns(model, dataset, settings, consistent);
+  const ps = { ...settings.permutation };
+  if (ps.seedMode === 'random') ps.seed = randomSeed();
+  const list = groupPairs(runs.length);
+  const P = ps.permutations;
+  const pairs: PermutationPairResult[] = [];
+  for (const [k, [a, b]] of list.entries()) {
+    const job = createPermutationJob(runs[a].run, runs[b].run, ps.seed);
+    const ctx = createPermutationContext(job);
+    const original = permutationOriginal(ctx);
+    const res = await runPermutationPool(job, P, ctx.Q, {
+      workers: workerCount(ps.parallel),
+      onProgress: (done) => onProgress(k * P + done, list.length * P, `${runs[a].name} vs ${runs[b].name}: permutations`),
+      signal,
+    });
+    pairs.push(
+      analyzePermutation(permutationLayout(ctx), original, { values: res.values, count: P, failed: res.failed }, { a: runs[a].name, b: runs[b].name, nA: job.nA, nB: job.n - job.nA, alpha: ps.alpha, seed: ps.seed }),
+    );
+  }
+  onProgress(1, 1, 'Building report');
+  await yieldToUi();
+  const procedure = consistent ? 'cpermutation' : 'permutation';
+  const label = PROCEDURE_LABEL[procedure];
+  const data = buildPermutationReport(pairs, runs, groupInfo(defs), ps, plsSettings(settings, consistent), settings.missing, consistent, `${model.name} — ${label}`, dataset.name, permutationWarnings(defs, pairs), performance.now() - t0);
+  const rep = makeReport(model, project.id, procedure, `${model.name} (${consistent ? 'Consistent permutation' : 'Permutation'}: ${defs.map((d) => d.name).join(', ')})`, dataset.name, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
+function dispatch(procedure: ProcedureId, modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  switch (procedure) {
+    case 'bootstrap':
+    case 'cbootstrap':
+    case 'copula':
+      return calculateBootstrap(modelId, settings, onProgress, signal, procedure);
+    case 'mga':
+    case 'cmga':
+      return calculateMga(modelId, settings, onProgress, signal, procedure === 'cmga');
+    case 'permutation':
+    case 'cpermutation':
+      return calculatePermutation(modelId, settings, onProgress, signal, procedure === 'cpermutation');
+    case 'predict':
+      return calculatePredict(modelId, settings, onProgress, signal);
+    case 'cvpat':
+      return calculateCvpat(modelId, settings, onProgress, signal);
+    case 'modelComparison':
+      return calculateModelComparison(modelId, settings, onProgress);
+    case 'ipma':
+      return calculateIpma(modelId, settings);
+    case 'sampleSize':
+      return calculateSampleSize(modelId, settings);
+    default:
+      return calculatePls(modelId, settings, isConsistent(procedure));
+  }
+}
+
 /** Full calculation flow used by the setup dialog: run, progress dialog, open report. */
 export async function startCalculation(procedure: ProcedureId, modelId: string, settings: CalcSettings): Promise<void> {
   const app = useApp.getState();
   app.setModelSettings(modelId, settings);
   const controller = new AbortController();
-  const boot = usesBootstrap(procedure);
+  const groups = isGroupAnalysis(procedure);
+  const boot = usesBootstrap(procedure) && !groups;
   const cv = isCrossValidation(procedure);
   app.openDialog({
     kind: 'progress',
     title: PROCEDURE_LABEL[procedure],
     done: 0,
     total: boot ? settings.bootstrap.subsamples : cv ? settings.predict.repetitions : procedure === 'modelComparison' ? 1 + settings.modelComparison.others.length : 1,
-    phase: boot ? 'Preparing' : cv ? 'Preparing data' : 'Estimating',
+    phase: boot ? 'Preparing' : cv ? 'Preparing data' : groups ? 'Estimating the groups' : 'Estimating',
     onCancel: () => controller.abort(),
   });
   let lastUpdate = 0;
@@ -270,20 +408,7 @@ export async function startCalculation(procedure: ProcedureId, modelId: string, 
     if (d?.kind === 'progress') useApp.setState({ dialog: { ...d, done, total, phase } });
   };
   try {
-    const rep =
-      procedure === 'bootstrap' || procedure === 'cbootstrap' || procedure === 'copula'
-        ? await calculateBootstrap(modelId, settings, onProgress, controller.signal, procedure)
-        : procedure === 'predict'
-          ? await calculatePredict(modelId, settings, onProgress, controller.signal)
-          : procedure === 'cvpat'
-            ? await calculateCvpat(modelId, settings, onProgress, controller.signal)
-            : procedure === 'modelComparison'
-              ? await calculateModelComparison(modelId, settings, onProgress)
-              : procedure === 'ipma'
-                ? await calculateIpma(modelId, settings)
-                : procedure === 'sampleSize'
-                  ? await calculateSampleSize(modelId, settings)
-                  : await calculatePls(modelId, settings, isConsistent(procedure));
+    const rep = await dispatch(procedure, modelId, settings, onProgress, controller.signal);
     useApp.getState().closeDialog();
     if (settings.openReport) useApp.getState().openTab('report', rep.id, rep.projectId);
     useApp.getState().showToast(`${rep.name} finished`);

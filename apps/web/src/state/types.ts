@@ -7,6 +7,7 @@ import type {
   InteractionMethod,
   IpmaScope,
   MissingTreatment,
+  PermutationSettings,
   PlsAlgorithmSettings,
   ProcedureId,
   ReportData,
@@ -77,6 +78,10 @@ export interface CalcSettings {
   cvpat: { compareWith: string; alpha: number };
   /** Model comparison: the other models (ids) and the target construct. */
   modelComparison: { others: string[]; target: string };
+  /** Multigroup procedures: selected data groups (ids) of the model's dataset, compared pairwise. */
+  groups: { selected: string[] };
+  /** Permutation multigroup analysis and MICOM. */
+  permutation: PermutationSettings;
 }
 
 export interface ModelItem extends ModelContent {

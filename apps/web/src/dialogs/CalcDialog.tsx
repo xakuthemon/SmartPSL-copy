@@ -2,15 +2,15 @@ import { useMemo, useState } from 'react';
 import { Play, RotateCcw, Settings2 } from 'lucide-react';
 import { inverseSquareRootN, type CiMethod, type PlsAlgorithmSettings, type PredictionApproach, type ProcedureId, type RepetitionAggregation } from '@latentis/engine';
 import { DEFAULT_CALC, findDataset, findModel, mergeCalcSettings, useApp } from '../state/store';
-import type { CalcSettings, ModelItem } from '../state/types';
+import type { CalcSettings, DataGroup, ModelItem } from '../state/types';
 import { preflight, startCalculation } from '../calc/runner';
 import { toModelSpec } from '../calc/modelSpec';
-import { isConsistent, isCrossValidation, needsData, PROCEDURE_LABEL, usesBootstrap } from '../calc/procedures';
-import { datasetDescriptives, parsedDataset } from '../data/datasets';
+import { isConsistent, isCrossValidation, isGroupAnalysis, needsData, PROCEDURE_LABEL, usesBootstrap } from '../calc/procedures';
+import { datasetDescriptives, groupRows, parsedDataset } from '../data/datasets';
 import { Dialog } from './Dialog';
 import { IssueList } from './IssueList';
 
-type TabId = 'bootstrap' | 'plsc' | 'ipma' | 'copula' | 'sampleSize' | 'predict' | 'cvpat' | 'comparison' | 'pls' | 'missing' | 'weighting';
+type TabId = 'bootstrap' | 'plsc' | 'ipma' | 'copula' | 'sampleSize' | 'predict' | 'cvpat' | 'comparison' | 'groups' | 'permutation' | 'pls' | 'missing' | 'weighting';
 
 /** Endogenous constructs of the model (names), in model order. */
 function endogenous(model: ModelItem): string[] {
@@ -116,6 +116,32 @@ function CvSettings({ ps, onChange, aggregation }: { ps: PredictForm; onChange: 
   );
 }
 
+/** Data groups of the dataset to compare (every pair of the selected groups). */
+function GroupPicker({ groups, sizes, selected, onChange }: { groups: DataGroup[]; sizes: number[]; selected: string[]; onChange: (ids: string[]) => void }) {
+  const k = selected.length;
+  return (
+    <div className="field" style={{ alignItems: 'start' }}>
+      <label>Data groups</label>
+      <div className="col" style={{ gap: 6 }}>
+        <div className="radio-group">
+          {groups.length === 0 && <span className="faint">The dataset has no data groups yet. Define them in the data view (Data groups tab).</span>}
+          {groups.map((g, i) => (
+            <label key={g.id} className="check">
+              <input
+                type="checkbox"
+                checked={selected.includes(g.id)}
+                onChange={(e) => onChange(e.target.checked ? groups.filter((x) => x.id === g.id || selected.includes(x.id)).map((x) => x.id) : selected.filter((x) => x !== g.id))}
+              />{' '}
+              {g.name} <span className="faint">(n = {sizes[i]})</span>
+            </label>
+          ))}
+        </div>
+        {groups.length > 0 && <span className="hint">{k >= 2 ? `${(k * (k - 1)) / 2} pairwise comparison${k > 2 ? 's' : ''}.` : 'Select two or more groups; every pair is compared.'}</span>}
+      </div>
+    </div>
+  );
+}
+
 export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; modelId: string }) {
   const model = useApp((s) => findModel(s.projects, modelId)?.model);
   const project = useApp((s) => findModel(s.projects, modelId)?.project);
@@ -128,6 +154,10 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
     if (!endo.includes(merged.ipma.target)) merged.ipma = { ...merged.ipma, target: endo[endo.length - 1] ?? '' };
     const kept = merged.copula.targets.filter((t) => endo.includes(t));
     merged.copula = { targets: kept.length ? kept : [...endo] };
+    // groups of another dataset (or deleted ones) are dropped; with fewer than two left, all groups are preselected
+    const dsGroups = dataset?.groups ?? [];
+    const sel = dsGroups.filter((g) => merged.groups.selected.includes(g.id)).map((g) => g.id);
+    merged.groups = { selected: sel.length >= 2 ? sel : dsGroups.map((g) => g.id) };
     return merged;
   });
   const FIRST_TAB: Partial<Record<ProcedureId, TabId>> = {
@@ -140,6 +170,10 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
     predict: 'predict',
     cvpat: 'cvpat',
     modelComparison: 'comparison',
+    mga: 'groups',
+    cmga: 'groups',
+    permutation: 'permutation',
+    cpermutation: 'permutation',
   };
   const [tab, setTab] = useState<TabId>(FIRST_TAB[procedure] ?? 'pls');
   /** Other models of the project on the same dataset (CVPAT competitor, model comparison). */
@@ -167,9 +201,22 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
     return [...own, ...others];
   }, [modelId, procedure, compared]);
   const cores = navigator.hardwareConcurrency || 1;
+  const groupAnalysis = isGroupAnalysis(procedure);
+  const dsGroups = useMemo(() => dataset?.groups ?? [], [dataset]);
+  const groupSizes = useMemo(() => {
+    if (!dataset || !groupAnalysis) return [];
+    try {
+      return dsGroups.map((g) => groupRows(dataset, g).filter(Boolean).length);
+    } catch {
+      return dsGroups.map(() => 0);
+    }
+  }, [dataset, dsGroups, groupAnalysis]);
+  const selectedGroups = dsGroups.filter((g) => st.groups.selected.includes(g.id));
 
   const pls = (patch: Partial<PlsAlgorithmSettings>) => setSt((s) => ({ ...s, pls: { ...s.pls, ...patch } }));
   const bs = (patch: Partial<CalcSettings['bootstrap']>) => setSt((s) => ({ ...s, bootstrap: { ...s.bootstrap, ...patch } }));
+  const perm = (patch: Partial<CalcSettings['permutation']>) => setSt((s) => ({ ...s, permutation: { ...s.permutation, ...patch } }));
+  const setGroups = (ids: string[]) => setSt((s) => ({ ...s, groups: { selected: ids } }));
 
   const missingCount = useMemo(() => {
     if (!model || !dataset) return 0;
@@ -234,8 +281,21 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
     if (!Number.isInteger(st.bootstrap.subsamples) || st.bootstrap.subsamples < 10) errors.push('Use at least 10 subsamples.');
     if (!(st.bootstrap.alpha > 0 && st.bootstrap.alpha < 0.5)) errors.push('The significance level must be between 0 and 0.5.');
     if (st.bootstrap.seedMode === 'fixed' && !Number.isInteger(st.bootstrap.seed)) errors.push('The seed must be a whole number.');
-    if (st.bootstrap.ciMethod === 'studentized' && (!Number.isInteger(st.bootstrap.studentizedInner) || st.bootstrap.studentizedInner < 10))
+    if (!groupAnalysis && st.bootstrap.ciMethod === 'studentized' && (!Number.isInteger(st.bootstrap.studentizedInner) || st.bootstrap.studentizedInner < 10))
       errors.push('Use at least 10 inner subsamples for the studentized interval.');
+  }
+  if (groupAnalysis) {
+    if (selectedGroups.length < 2) errors.push(dsGroups.length < 2 ? 'Define at least two data groups for the dataset (data view, Data groups tab).' : 'Select at least two data groups.');
+    selectedGroups.forEach((g) => {
+      const n = groupSizes[dsGroups.indexOf(g)] ?? 0;
+      if (n < 3) errors.push(`Group "${g.name}" has ${n} case(s); each group needs at least 3.`);
+    });
+  }
+  if (procedure === 'permutation' || procedure === 'cpermutation') {
+    const ps = st.permutation;
+    if (!Number.isInteger(ps.permutations) || ps.permutations < 10) errors.push('Use at least 10 permutations.');
+    if (!(ps.alpha > 0 && ps.alpha < 0.5)) errors.push('The significance level must be between 0 and 0.5.');
+    if (ps.seedMode === 'fixed' && !Number.isInteger(ps.seed)) errors.push('The seed must be a whole number.');
   }
 
   const start = () => {
@@ -245,6 +305,7 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
       ...st,
       cvpat: procedure === 'cvpat' ? { ...st.cvpat, compareWith: compared[0]?.id ?? '' } : st.cvpat,
       modelComparison: procedure === 'modelComparison' ? { others: compared.map((m) => m.id), target: mcTarget } : st.modelComparison,
+      groups: groupAnalysis ? { selected: selectedGroups.map((g) => g.id) } : st.groups,
     });
   };
 
@@ -262,6 +323,8 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
           ...(procedure === 'predict' ? ([['predict', 'PLSpredict']] as [TabId, string][]) : []),
           ...(procedure === 'cvpat' ? ([['cvpat', 'CVPAT']] as [TabId, string][]) : []),
           ...(procedure === 'modelComparison' ? ([['comparison', 'Model comparison']] as [TabId, string][]) : []),
+          ...(procedure === 'mga' || procedure === 'cmga' ? ([['groups', 'Multigroup analysis']] as [TabId, string][]) : []),
+          ...(procedure === 'permutation' || procedure === 'cpermutation' ? ([['permutation', 'Permutation']] as [TabId, string][]) : []),
           ...(usesBootstrap(procedure) ? ([['bootstrap', 'Bootstrapping']] as [TabId, string][]) : []),
           ...(isConsistent(procedure) ? ([['plsc', 'Consistent PLS-SEM']] as [TabId, string][]) : []),
           ...common,
@@ -292,6 +355,8 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
                 predict: { ...DEFAULT_CALC.predict },
                 cvpat: { ...DEFAULT_CALC.cvpat },
                 modelComparison: { ...DEFAULT_CALC.modelComparison, others: [...st.modelComparison.others] },
+                groups: { selected: [...st.groups.selected] },
+                permutation: { ...DEFAULT_CALC.permutation },
               })
             }
           >
@@ -515,6 +580,63 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
         </div>
       )}
 
+      {tab === 'groups' && (
+        <div>
+          <GroupPicker groups={dsGroups} sizes={groupSizes} selected={st.groups.selected} onChange={setGroups} />
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            The model is estimated in every group, and every group is bootstrapped separately with the settings of the Bootstrapping tab (missing values are treated within each
+            group). Each pair of groups is compared with the PLS-MGA test (Henseler et al. 2009; one-tailed p significant below α or above 1 − α), the parametric test and the
+            Welch–Satterthwaite test.{procedure === 'cmga' ? ' Every group and every subsample is estimated with PLSc.' : ''}
+          </p>
+        </div>
+      )}
+
+      {tab === 'permutation' && (
+        <div>
+          <GroupPicker groups={dsGroups} sizes={groupSizes} selected={st.groups.selected} onChange={setGroups} />
+          <div className="field">
+            <label>Permutations</label>
+            <Num value={st.permutation.permutations} min={10} step={100} onChange={(v) => perm({ permutations: v })} />
+            <span className="hint">Random reassignments of the pooled cases to groups of the original sizes.</span>
+          </div>
+          <div className="field">
+            <label>Significance level</label>
+            <Num value={st.permutation.alpha} min={0.001} max={0.49} step={0.01} onChange={(v) => perm({ alpha: v })} />
+          </div>
+          <div className="field">
+            <label>Parallel processing</label>
+            <label className="check">
+              <input type="checkbox" checked={st.permutation.parallel} onChange={(e) => perm({ parallel: e.target.checked })} /> Use {Math.min(16, cores)} workers
+            </label>
+          </div>
+          <div className="field">
+            <label>Random number generator</label>
+            <div className="col" style={{ gap: 6 }}>
+              <Radio
+                name="pseed"
+                value={st.permutation.seedMode}
+                onChange={(v) => perm({ seedMode: v })}
+                options={[
+                  ['fixed', 'Fixed seed (reproducible)'],
+                  ['random', 'Random seed'],
+                ]}
+              />
+              {st.permutation.seedMode === 'fixed' && (
+                <div className="row">
+                  <span className="muted">Seed</span>
+                  <Num value={st.permutation.seed} step={1} onChange={(v) => perm({ seed: v })} />
+                </div>
+              )}
+            </div>
+          </div>
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            Permutation test of the group differences (Chin &amp; Dibbern 2010): p is the share of permutations with an absolute difference at least as large as the observed one. The
+            same permutations give the measurement invariance of composites (MICOM, Henseler et al. 2016): compositional invariance (step 2) and equal composite means and variances
+            (step 3).{procedure === 'cpermutation' ? ' Group estimates use PLSc; MICOM uses the composites.' : ''}
+          </p>
+        </div>
+      )}
+
       {tab === 'sampleSize' && (
         <div>
           <div className="field">
@@ -554,7 +676,7 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
           <div className="field">
             <label>Subsamples</label>
             <Num value={st.bootstrap.subsamples} min={10} step={100} onChange={(v) => bs({ subsamples: v })} />
-            <span className="hint">Number of bootstrap samples drawn with replacement (n rows each).</span>
+            <span className="hint">{groupAnalysis ? 'Bootstrap samples per group, drawn with replacement from the group’s cases.' : 'Number of bootstrap samples drawn with replacement (n rows each).'}</span>
           </div>
           <div className="field">
             <label>Amount of results</label>
@@ -574,20 +696,27 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
               <input type="checkbox" checked={st.bootstrap.parallel} onChange={(e) => bs({ parallel: e.target.checked })} /> Use {Math.min(16, cores)} workers
             </label>
           </div>
-          <div className="field">
-            <label>Confidence interval method</label>
-            <Radio<CiMethod>
-              name="ci"
-              value={st.bootstrap.ciMethod}
-              onChange={(v) => bs({ ciMethod: v })}
-              options={[
-                ['percentile', 'Percentile bootstrap'],
-                ['studentized', 'Studentized bootstrap'],
-                ['bca', 'Bias-corrected and accelerated (BCa) bootstrap'],
-              ]}
-            />
-          </div>
-          {st.bootstrap.ciMethod === 'studentized' && (
+          {groupAnalysis ? (
+            <div className="field">
+              <label>Confidence intervals</label>
+              <span className="muted">Percentile and bias-corrected, per group</span>
+            </div>
+          ) : (
+            <div className="field">
+              <label>Confidence interval method</label>
+              <Radio<CiMethod>
+                name="ci"
+                value={st.bootstrap.ciMethod}
+                onChange={(v) => bs({ ciMethod: v })}
+                options={[
+                  ['percentile', 'Percentile bootstrap'],
+                  ['studentized', 'Studentized bootstrap'],
+                  ['bca', 'Bias-corrected and accelerated (BCa) bootstrap'],
+                ]}
+              />
+            </div>
+          )}
+          {!groupAnalysis && st.bootstrap.ciMethod === 'studentized' && (
             <div className="field">
               <label>Inner subsamples (studentized)</label>
               <Num value={st.bootstrap.studentizedInner} min={10} onChange={(v) => bs({ studentizedInner: v })} />
