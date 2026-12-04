@@ -28,6 +28,8 @@ export function thresholdClass(rule: ThresholdRule | undefined, v: Cell, alpha =
       return v < alpha ? 'good' : 'bad';
     case 'srmr':
       return v < 0.08 ? 'good' : 'bad';
+    case 'q2':
+      return v > 0 ? 'good' : 'bad';
     default:
       return '';
   }
@@ -41,6 +43,7 @@ export const RULE_TEXT: Record<string, string> = {
   vif: 'VIF < 5',
   f2: 'f² ≥ 0.02 small, ≥ 0.15 medium, ≥ 0.35 large',
   pvalue: 'p < significance level',
+  q2: 'Q²predict > 0',
 };
 
 export function downloadBlob(blob: Blob, fileName: string): void {

@@ -76,13 +76,14 @@ specification states · **design** – our own product decision (no numerical ef
 | U2 | Arrow thickness | Path arrows: 1.4 + 5·min(1, \|path coefficient\|) px; outer arrows scale with \|loading\| or \|weight\|. The spec says "effect size": we use \|coefficient\| because it is shown for every run; f² is the alternative. | [VERIFY] |
 | U3 | Arrow colour | Only for bootstrapping results: p < α teal (solid), p ≥ α red (dashed). | design |
 | U4 | Results on the diagram | Kept while only the layout changes; cleared when the model content changes. Reports keep a snapshot of the model used. | design |
-| U5 | Calculate menu | Lists every procedure of sections 3–13 grouped by topic; procedures of later phases are visible but disabled with their phase number. Confirmatory composite analysis is not assigned to a phase in the spec; shown as "planned". Phase 2 enables PLSc, consistent bootstrapping, Gaussian copulas, IPMA and the minimum sample size; consistent bootstrapping was listed as phase 4 before and is delivered with PLSc. | [VERIFY] CCA phase |
+| U5 | Calculate menu | Lists every procedure of sections 3–13 grouped by topic; procedures of later phases are visible but disabled with their phase number. Confirmatory composite analysis is not assigned to a phase in the spec; shown as "planned". Phase 2 enables PLSc, consistent bootstrapping, Gaussian copulas, IPMA and the minimum sample size; consistent bootstrapping was listed as phase 4 before and is delivered with PLSc. Phase 3 enables PLSpredict, CVPAT and model comparison. | [VERIFY] CCA phase |
 | U6 | Storage | Everything stays in the browser (IndexedDB); projects can be exported/imported as `*.latentis.json`. | design |
 | U7 | Settings memory | Last calculation settings are stored per model. | spec |
 | U8 | Effect and HOC tools | Toolbar: *Moderating effect*, *Quadratic effect*, *Gaussian copula* (opens the calculation), *Higher-order construct* (from the selected constructs). Right-click a construct selection → *Create higher-order construct*; right-click a path → *Add moderating effect* / *Add quadratic effect*. Effect terms are drawn as small rounded nodes, HOCs with a double outline. | design |
 | U9 | Main effects of a moderator | The effect dialog adds the missing paths X → Y and M → Y (checkbox, on by default); the model check warns when a term lacks a main effect. The HOC dialog moves the structural paths of the selected LOCs to the new HOC (checkbox, on by default). | design |
 | U10 | Simple slope plot | Lines for M = −1 SD, mean, +1 SD over X from −1 to +1 SD, predicted Y in the standardized metric with the intercept of the raw product term (see M6). | [VERIFY] axis range |
 | U11 | IPMA map | x = unstandardized total effect, y = performance; dashed lines at the mean importance and mean performance of the points shown; constructs / indicators toggle. | [VERIFY] mean lines |
+| U12 | Diagram after prediction procedures | PLSpredict, CVPAT, model comparison and the minimum sample size have no values to draw; the diagram keeps showing the previous estimation. | design |
 
 ## 6. Consistent PLS (PLSc)
 
@@ -141,3 +142,35 @@ specification states · **design** – our own product decision (no numerical ef
 | S1 | Method | Inverse square root method (Kock & Hadaya 2018): N_min = ceil(((z(1 − α) + z(power)) / \|β_min\|)²) with the z sum rounded to 3 decimals (2.486 for α = 5 %, power 80 %). Defaults \|β_min\| = 0.2, α = 5 %, power = 80 %, one-tailed; two-tailed uses z(1 − α/2). | spec; [VERIFY] rounding of the z sum |
 | S2 | Table | N_min for \|β_min\| = 0.05 … 0.50 and α = 1 %, 5 %, 10 %. | design |
 
+## 12. PLSpredict
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| P1 | Folds | k-fold cross-validation, default 10 folds and 10 repetitions. Folds: Fisher–Yates shuffle of the cases with the random stream (seed, repetition), then consecutive blocks; fold sizes differ by at most one. Fixed seed (default 1) or random seed. | spec; [VERIFY] fold assignment (case-wise predictions can only match SmartPLS with identical folds) |
+| P2 | Training estimation | Every training fold is standardized with its own means and SDs (n − 1) and estimated with the dialog's PLS-SEM settings. Holdout cases are standardized with the training means and SDs; their construct scores use the training weights. | spec |
+| P3 | Prediction approach | Option: earliest antecedents (EA, default): endogenous scores from the exogenous constructs' holdout scores × total effects; direct antecedents (DA): from the direct predecessors' holdout scores × path coefficients. | [VERIFY] SmartPLS variant |
+| P4 | Indicator predictions | x̂ = λ · η̂ · sd + mean with the training loading, SD and mean; the same for reflective and formative endogenous constructs. | spec |
+| P5 | Benchmarks | Naive prediction: training-fold mean (for Q²predict). LM: OLS with intercept of each endogenous indicator on all indicators of the exogenous constructs, per training fold. | spec |
+| P6 | Repetitions | Option: average each case's predictions over the repetitions, then compute the metrics once (default), or average the metrics of the repetitions. | [VERIFY] |
+| P7 | Metrics | Q²predict = 1 − Σ(y − ŷ)² / Σ(y − ȳ_train)²; RMSE and MAE on the original scale; MAPE = 100 · mean \|e / y\| over the cases with y ≠ 0. | spec; [VERIFY] MAPE when y = 0 |
+| P8 | LV prediction summary | Actual values: holdout construct scores computed with the training weights (standardized metric); naive prediction 0; Q²predict = 1 − SSE / Σ actual², RMSE, MAE. | [VERIFY] |
+| P9 | Missing values | Mean replacement (full-sample means, applied before the folds) or casewise deletion; pairwise deletion is refused because every case needs complete indicator values. | [VERIFY] |
+| P10 | Scope | Refused with a message: models with interaction or quadratic terms, higher-order constructs, or an indicator that belongs to an exogenous and an endogenous construct. | design |
+
+## 13. CVPAT
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| V1 | Loss | Per case: squared prediction error averaged over the indicators of a group (Overall: all endogenous indicators; one group per endogenous construct), original metric, then averaged over the repetitions. | spec; [VERIFY] averaging over repetitions before the test |
+| V2 | Benchmarks | Indicator average (IA, training-fold mean) and LM as in P5; folds and prediction approach as in PLSpredict. | spec |
+| V3 | Test | D_i = loss_PLS − loss_benchmark; t = D̄ / (s_D / √n), df = n − 1; p = P(T ≤ t), one-sided with H1: PLS-SEM has the smaller loss. | spec; [VERIFY] (a bootstrap variant of the test also exists) |
+| V4 | Model vs. model | Optional competing model of the same project and dataset, predicted on the same folds; compared on the endogenous indicators both models predict (same construct and indicator name, warning otherwise). Reports the one-sided p (H1: the selected model has the smaller loss) and the two-sided p. | [VERIFY] |
+| V5 | Significance level | Dialog setting (default 0.05) for the colouring and the summary in the execution log. | design |
+
+## 14. Model comparison
+
+| # | Topic | What the code does | Status |
+|---|---|---|---|
+| K1 | Criteria | BIC, AIC and GM of the target construct's structural equation (R6) for each selected model; every model is estimated on the same dataset with the dialog's settings. The target must be endogenous in all models. | spec; [VERIFY] (as R6) |
+| K2 | Weights | Akaike weights w_m = exp(−Δ_m / 2) / Σ exp(−Δ_l / 2), Δ = criterion − smallest criterion, for BIC, AIC and GM. | spec; [VERIFY] GM weights |
+| K3 | Cases | With casewise deletion every model keeps its own complete cases; a warning appears when the numbers of cases differ. | design |

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { DEFAULT_BOOTSTRAP_SETTINGS, DEFAULT_PLS_SETTINGS, DEFAULT_SAMPLE_SIZE_SETTINGS, type ImportSettings, type ProcedureId } from '@latentis/engine';
+import { DEFAULT_BOOTSTRAP_SETTINGS, DEFAULT_PLS_SETTINGS, DEFAULT_PREDICT_SETTINGS, DEFAULT_SAMPLE_SIZE_SETTINGS, type ImportSettings, type ProcedureId } from '@latentis/engine';
+import { hasDiagramResults } from '../calc/procedures';
 import { uid } from '../util/id';
 import type { CalcSettings, DatasetItem, DisplayOptions, ModelContent, ModelItem, Project, ReportItem, Tab, TabKind, UIConstruct } from './types';
 import { DEFAULT_DISPLAY } from './types';
@@ -94,6 +95,9 @@ export const DEFAULT_CALC: CalcSettings = {
   ipma: { target: '', scope: 'all' },
   copula: { targets: [] },
   sampleSize: { ...DEFAULT_SAMPLE_SIZE_SETTINGS },
+  predict: { ...DEFAULT_PREDICT_SETTINGS, seedMode: 'fixed' },
+  cvpat: { compareWith: '', alpha: 0.05 },
+  modelComparison: { others: [], target: '' },
 };
 
 /** Defaults overlaid with the settings remembered for a model. */
@@ -107,6 +111,9 @@ export function mergeCalcSettings(last?: Partial<CalcSettings>): CalcSettings {
     ipma: { ...DEFAULT_CALC.ipma, ...last?.ipma },
     copula: { ...DEFAULT_CALC.copula, ...last?.copula },
     sampleSize: { ...DEFAULT_CALC.sampleSize, ...last?.sampleSize },
+    predict: { ...DEFAULT_CALC.predict, ...last?.predict },
+    cvpat: { ...DEFAULT_CALC.cvpat, ...last?.cvpat },
+    modelComparison: { ...DEFAULT_CALC.modelComparison, ...last?.modelComparison },
   };
 }
 
@@ -312,7 +319,7 @@ export const useApp = create<AppState>((set, get) => ({
     set((s) => ({
       reports: { ...s.reports, [r.id]: r },
       projects: s.projects.map((p) =>
-        p.id === r.projectId ? { ...p, reportIds: [...p.reportIds, r.id], models: p.models.map((m) => (m.id === r.modelId ? { ...m, lastReportId: r.id } : m)) } : p,
+        p.id === r.projectId ? { ...p, reportIds: [...p.reportIds, r.id], models: p.models.map((m) => (m.id === r.modelId && hasDiagramResults(r.procedure) ? { ...m, lastReportId: r.id } : m)) } : p,
       ),
     })),
   deleteReport: (id) =>

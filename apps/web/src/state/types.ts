@@ -10,6 +10,7 @@ import type {
   PlsAlgorithmSettings,
   ProcedureId,
   ReportData,
+  PredictSettings,
   SampleSizeSettings,
   TermMetric,
 } from '@latentis/engine';
@@ -70,6 +71,12 @@ export interface CalcSettings {
   /** Gaussian copula: dependent variables (construct names; empty = all endogenous). */
   copula: { targets: string[] };
   sampleSize: SampleSizeSettings;
+  /** PLSpredict and CVPAT: folds, repetitions, random seed, prediction approach, repetition aggregation. */
+  predict: PredictSettings & { seedMode: 'fixed' | 'random' };
+  /** CVPAT: competing model on the same dataset ('' = benchmarks only) and significance level. */
+  cvpat: { compareWith: string; alpha: number };
+  /** Model comparison: the other models (ids) and the target construct. */
+  modelComparison: { others: string[]; target: string };
 }
 
 export interface ModelItem extends ModelContent {

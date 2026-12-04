@@ -55,9 +55,9 @@ export const CALC_GROUPS: { title: string; items: CalcEntry[] }[] = [
   {
     title: 'Prediction',
     items: [
-      { label: 'PLSpredict', phase: 3 },
-      { label: 'Cross-validated predictive ability test (CVPAT)', phase: 3 },
-      { label: 'Model comparison', phase: 3 },
+      { label: 'PLSpredict', proc: 'predict' },
+      { label: 'Cross-validated predictive ability test (CVPAT)', proc: 'cvpat' },
+      { label: 'Model comparison', proc: 'modelComparison' },
     ],
   },
   { title: 'Endogeneity', items: [{ label: 'Gaussian copula approach', proc: 'copula' }] },

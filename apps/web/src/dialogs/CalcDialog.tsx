@@ -1,21 +1,26 @@
 import { useMemo, useState } from 'react';
 import { Play, RotateCcw, Settings2 } from 'lucide-react';
-import { inverseSquareRootN, type CiMethod, type PlsAlgorithmSettings, type ProcedureId } from '@latentis/engine';
+import { inverseSquareRootN, type CiMethod, type PlsAlgorithmSettings, type PredictionApproach, type ProcedureId, type RepetitionAggregation } from '@latentis/engine';
 import { DEFAULT_CALC, findDataset, findModel, mergeCalcSettings, useApp } from '../state/store';
 import type { CalcSettings, ModelItem } from '../state/types';
 import { preflight, startCalculation } from '../calc/runner';
 import { toModelSpec } from '../calc/modelSpec';
-import { isConsistent, needsData, PROCEDURE_LABEL, usesBootstrap } from '../calc/procedures';
+import { isConsistent, isCrossValidation, needsData, PROCEDURE_LABEL, usesBootstrap } from '../calc/procedures';
 import { datasetDescriptives, parsedDataset } from '../data/datasets';
 import { Dialog } from './Dialog';
 import { IssueList } from './IssueList';
 
-type TabId = 'bootstrap' | 'plsc' | 'ipma' | 'copula' | 'sampleSize' | 'pls' | 'missing' | 'weighting';
+type TabId = 'bootstrap' | 'plsc' | 'ipma' | 'copula' | 'sampleSize' | 'predict' | 'cvpat' | 'comparison' | 'pls' | 'missing' | 'weighting';
 
 /** Endogenous constructs of the model (names), in model order. */
 function endogenous(model: ModelItem): string[] {
   const spec = toModelSpec(model);
   return spec.constructs.filter((c) => spec.paths.some((p) => p.to === c.name)).map((c) => c.name);
+}
+
+/** True when the model has interaction / quadratic terms or higher-order constructs (estimated in stages). */
+function hasStagedConstructs(model: ModelItem): boolean {
+  return toModelSpec(model).constructs.some((c) => (c.kind ?? 'standard') !== 'standard');
 }
 
 function Num({ value, onChange, min, max, step, width = 110 }: { value: number; onChange: (v: number) => void; min?: number; max?: number; step?: number; width?: number }) {
@@ -45,8 +50,75 @@ function Radio<T extends string>({ value, options, onChange, name }: { value: T;
   );
 }
 
+type PredictForm = CalcSettings['predict'];
+
+/** Cross-validation settings shared by PLSpredict and CVPAT. */
+function CvSettings({ ps, onChange, aggregation }: { ps: PredictForm; onChange: (p: Partial<PredictForm>) => void; aggregation: boolean }) {
+  return (
+    <>
+      <div className="field">
+        <label>Number of folds</label>
+        <Num value={ps.folds} min={2} step={1} onChange={(v) => onChange({ folds: v })} />
+        <span className="hint">Every case is predicted once per repetition by the model estimated on the other k − 1 folds.</span>
+      </div>
+      <div className="field">
+        <label>Number of repetitions</label>
+        <Num value={ps.repetitions} min={1} step={1} onChange={(v) => onChange({ repetitions: v })} />
+        <span className="hint">Each repetition splits the cases into folds anew.</span>
+      </div>
+      <div className="field">
+        <label>Prediction approach</label>
+        <Radio<PredictionApproach>
+          name="approach"
+          value={ps.approach}
+          onChange={(v) => onChange({ approach: v })}
+          options={[
+            ['earliestAntecedents', 'Earliest antecedents (EA): from the exogenous constructs (default)'],
+            ['directAntecedents', 'Direct antecedents (DA): from the predecessors’ observed scores'],
+          ]}
+        />
+      </div>
+      {aggregation && (
+        <div className="field">
+          <label>Combine repetitions by</label>
+          <Radio<RepetitionAggregation>
+            name="aggregation"
+            value={ps.aggregation}
+            onChange={(v) => onChange({ aggregation: v })}
+            options={[
+              ['predictions', 'Averaging each case’s predictions (default)'],
+              ['metrics', 'Averaging the metrics of the repetitions'],
+            ]}
+          />
+        </div>
+      )}
+      <div className="field">
+        <label>Random number generator</label>
+        <div className="col" style={{ gap: 6 }}>
+          <Radio
+            name="cvseed"
+            value={ps.seedMode}
+            onChange={(v) => onChange({ seedMode: v })}
+            options={[
+              ['fixed', 'Fixed seed (reproducible)'],
+              ['random', 'Random seed'],
+            ]}
+          />
+          {ps.seedMode === 'fixed' && (
+            <div className="row">
+              <span className="muted">Seed</span>
+              <Num value={ps.seed} step={1} onChange={(v) => onChange({ seed: v })} />
+            </div>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
 export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; modelId: string }) {
   const model = useApp((s) => findModel(s.projects, modelId)?.model);
+  const project = useApp((s) => findModel(s.projects, modelId)?.project);
   const dataset = useApp((s) => (model ? findDataset(s.projects, model.datasetId)?.dataset : undefined));
   const close = useApp((s) => s.closeDialog);
   const endo = useMemo(() => (model ? endogenous(model) : []), [model]);
@@ -58,10 +130,42 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
     merged.copula = { targets: kept.length ? kept : [...endo] };
     return merged;
   });
-  const firstTab: TabId =
-    procedure === 'bootstrap' || procedure === 'cbootstrap' ? 'bootstrap' : procedure === 'plsc' ? 'plsc' : procedure === 'ipma' ? 'ipma' : procedure === 'copula' ? 'copula' : procedure === 'sampleSize' ? 'sampleSize' : 'pls';
-  const [tab, setTab] = useState<TabId>(firstTab);
-  const issues = useMemo(() => (needsData(procedure) ? preflight(modelId) : []), [modelId, procedure]);
+  const FIRST_TAB: Partial<Record<ProcedureId, TabId>> = {
+    bootstrap: 'bootstrap',
+    cbootstrap: 'bootstrap',
+    plsc: 'plsc',
+    ipma: 'ipma',
+    copula: 'copula',
+    sampleSize: 'sampleSize',
+    predict: 'predict',
+    cvpat: 'cvpat',
+    modelComparison: 'comparison',
+  };
+  const [tab, setTab] = useState<TabId>(FIRST_TAB[procedure] ?? 'pls');
+  /** Other models of the project on the same dataset (CVPAT competitor, model comparison). */
+  const siblings = useMemo(() => (project && model ? project.models.filter((m) => m.id !== model.id && m.datasetId === model.datasetId) : []), [project, model]);
+  const compared = useMemo(
+    () =>
+      procedure === 'cvpat'
+        ? siblings.filter((m) => m.id === st.cvpat.compareWith)
+        : procedure === 'modelComparison'
+          ? siblings.filter((m) => st.modelComparison.others.includes(m.id))
+          : [],
+    [procedure, siblings, st.cvpat.compareWith, st.modelComparison.others],
+  );
+  /** Model comparison: constructs endogenous in every compared model (in the order of this model). */
+  const commonEndo = useMemo(() => endo.filter((n) => compared.every((m) => endogenous(m).includes(n))), [endo, compared]);
+  const mcTarget = commonEndo.includes(st.modelComparison.target) ? st.modelComparison.target : (commonEndo[commonEndo.length - 1] ?? '');
+  const issues = useMemo(() => {
+    if (!needsData(procedure)) return [];
+    const own = preflight(modelId);
+    const others = compared.flatMap((m) =>
+      preflight(m.id)
+        .filter((i) => i.level === 'error')
+        .map((i) => ({ ...i, message: `${m.name}: ${i.message}` })),
+    );
+    return [...own, ...others];
+  }, [modelId, procedure, compared]);
   const cores = navigator.hardwareConcurrency || 1;
 
   const pls = (patch: Partial<PlsAlgorithmSettings>) => setSt((s) => ({ ...s, pls: { ...s.pls, ...patch } }));
@@ -112,6 +216,20 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
   if (procedure === 'ipma' && !st.ipma.target) errors.push('Select the target construct (the model needs an endogenous construct).');
   if (procedure === 'copula' && !st.copula.targets.length) errors.push('Select at least one dependent variable.');
   if (procedure === 'sampleSize' && !ssResult) errors.push('Enter |β_min| in (0, 1), α in (0, 0.5) and power in (0.5, 1).');
+  if (isCrossValidation(procedure)) {
+    const ps = st.predict;
+    if (!Number.isInteger(ps.folds) || ps.folds < 2) errors.push('Use a whole number of at least 2 folds.');
+    if (!Number.isInteger(ps.repetitions) || ps.repetitions < 1) errors.push('Use a whole number of at least 1 repetition.');
+    if (ps.seedMode === 'fixed' && !Number.isInteger(ps.seed)) errors.push('The seed must be a whole number.');
+    if (st.missing === 'pairwise') errors.push('Out-of-sample prediction needs complete cases: choose mean replacement or casewise deletion (Missing values tab).');
+    for (const m of model ? [model, ...compared] : [])
+      if (hasStagedConstructs(m)) errors.push(`${m.name}: out-of-sample prediction is not available for models with interaction / quadratic terms or higher-order constructs.`);
+  }
+  if (procedure === 'cvpat' && !(st.cvpat.alpha > 0 && st.cvpat.alpha < 0.5)) errors.push('The significance level must be between 0 and 0.5.');
+  if (procedure === 'modelComparison') {
+    if (!compared.length) errors.push('Select at least one other model that uses the same dataset.');
+    else if (!mcTarget) errors.push('The selected models have no endogenous construct in common.');
+  }
   if (usesBootstrap(procedure)) {
     if (!Number.isInteger(st.bootstrap.subsamples) || st.bootstrap.subsamples < 10) errors.push('Use at least 10 subsamples.');
     if (!(st.bootstrap.alpha > 0 && st.bootstrap.alpha < 0.5)) errors.push('The significance level must be between 0 and 0.5.');
@@ -123,7 +241,11 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
   const start = () => {
     if (errors.length || issues.some((i) => i.level === 'error')) return;
     close();
-    void startCalculation(procedure, modelId, st);
+    void startCalculation(procedure, modelId, {
+      ...st,
+      cvpat: procedure === 'cvpat' ? { ...st.cvpat, compareWith: compared[0]?.id ?? '' } : st.cvpat,
+      modelComparison: procedure === 'modelComparison' ? { others: compared.map((m) => m.id), target: mcTarget } : st.modelComparison,
+    });
   };
 
   const common: [TabId, string][] = [
@@ -137,6 +259,9 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
       : [
           ...(procedure === 'ipma' ? ([['ipma', 'IPMA']] as [TabId, string][]) : []),
           ...(procedure === 'copula' ? ([['copula', 'Gaussian copula']] as [TabId, string][]) : []),
+          ...(procedure === 'predict' ? ([['predict', 'PLSpredict']] as [TabId, string][]) : []),
+          ...(procedure === 'cvpat' ? ([['cvpat', 'CVPAT']] as [TabId, string][]) : []),
+          ...(procedure === 'modelComparison' ? ([['comparison', 'Model comparison']] as [TabId, string][]) : []),
           ...(usesBootstrap(procedure) ? ([['bootstrap', 'Bootstrapping']] as [TabId, string][]) : []),
           ...(isConsistent(procedure) ? ([['plsc', 'Consistent PLS-SEM']] as [TabId, string][]) : []),
           ...common,
@@ -164,6 +289,9 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
                 ipma: { ...DEFAULT_CALC.ipma, target: endo[endo.length - 1] ?? '' },
                 copula: { targets: [...endo] },
                 sampleSize: { ...DEFAULT_CALC.sampleSize },
+                predict: { ...DEFAULT_CALC.predict },
+                cvpat: { ...DEFAULT_CALC.cvpat },
+                modelComparison: { ...DEFAULT_CALC.modelComparison, others: [...st.modelComparison.others] },
               })
             }
           >
@@ -302,6 +430,87 @@ export function CalcDialog({ procedure, modelId }: { procedure: ProcedureId; mod
           <p className="muted" style={{ fontSize: 12.5 }}>
             For each dependent variable the structural regression is re-estimated with Gaussian copula terms Φ⁻¹(rank / (n + 1)) of its predictors — every combination when there
             are up to five predictors. A Cramér-von Mises test checks that the predictors are non-normal. Significance comes from bootstrapping the whole procedure (Bootstrapping tab).
+          </p>
+        </div>
+      )}
+
+      {tab === 'predict' && (
+        <div>
+          <CvSettings ps={st.predict} aggregation onChange={(p) => setSt((s) => ({ ...s, predict: { ...s.predict, ...p } }))} />
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            Predicts the indicators of the endogenous constructs out of sample (Shmueli et al. 2016, 2019). Q²predict compares the PLS-SEM prediction errors with those of the
+            training-sample mean; the linear model (LM) benchmark regresses each endogenous indicator on all indicators of the exogenous constructs.
+          </p>
+        </div>
+      )}
+
+      {tab === 'cvpat' && (
+        <div>
+          <div className="field">
+            <label>Compare with model</label>
+            <select className="select" value={compared[0]?.id ?? ''} onChange={(e) => setSt((s) => ({ ...s, cvpat: { ...s.cvpat, compareWith: e.target.value } }))}>
+              <option value="">(none: benchmarks IA and LM only)</option>
+              {siblings.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+            <span className="hint">{siblings.length ? 'Both models are predicted on the same folds.' : 'No other model of this project uses the same dataset.'}</span>
+          </div>
+          <div className="field">
+            <label>Significance level</label>
+            <Num value={st.cvpat.alpha} min={0.001} max={0.49} step={0.01} onChange={(v) => setSt((s) => ({ ...s, cvpat: { ...s.cvpat, alpha: v } }))} />
+          </div>
+          <CvSettings ps={st.predict} aggregation={false} onChange={(p) => setSt((s) => ({ ...s, predict: { ...s.predict, ...p } }))} />
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            Tests whether the model’s average out-of-sample loss (squared prediction error over the endogenous indicators) is smaller than that of the indicator average (IA) and the
+            linear model (LM) benchmarks, or of the competing model: one-sided paired t test of the case-wise loss differences (Liengaard et al. 2021; Sharma et al. 2023).
+          </p>
+        </div>
+      )}
+
+      {tab === 'comparison' && (
+        <div>
+          <div className="field" style={{ alignItems: 'start' }}>
+            <label>Models</label>
+            <div className="radio-group">
+              <label className="check">
+                <input type="checkbox" checked disabled /> {model?.name} (this model)
+              </label>
+              {siblings.length === 0 && <span className="faint">No other model of this project uses the same dataset.</span>}
+              {siblings.map((m) => (
+                <label key={m.id} className="check">
+                  <input
+                    type="checkbox"
+                    checked={st.modelComparison.others.includes(m.id)}
+                    onChange={(e) =>
+                      setSt((s) => ({
+                        ...s,
+                        modelComparison: { ...s.modelComparison, others: e.target.checked ? [...s.modelComparison.others, m.id] : s.modelComparison.others.filter((x) => x !== m.id) },
+                      }))
+                    }
+                  />{' '}
+                  {m.name}
+                </label>
+              ))}
+            </div>
+          </div>
+          <div className="field">
+            <label>Target construct</label>
+            <select className="select" value={mcTarget} onChange={(e) => setSt((s) => ({ ...s, modelComparison: { ...s.modelComparison, target: e.target.value } }))}>
+              {commonEndo.length === 0 && <option value="">(no common endogenous construct)</option>}
+              {commonEndo.map((n) => (
+                <option key={n} value={n}>
+                  {n}
+                </option>
+              ))}
+            </select>
+            <span className="hint">Endogenous in every selected model.</span>
+          </div>
+          <p className="muted" style={{ fontSize: 12.5 }}>
+            BIC, AIC and the Geweke–Meese criterion (GM) of the target construct’s structural equation in each model, with Akaike weights (Sharma et al. 2019, 2021). The smallest
+            value indicates the preferred model. All models are estimated with the settings of this dialog.
           </p>
         </div>
       )}

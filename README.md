@@ -4,13 +4,15 @@ Browser-based workbench for structural equation modeling with partial least squa
 All data and calculations stay on your computer: the app runs entirely in the browser and stores
 projects in the browser's IndexedDB.
 
-**Status: phase 2** — data import, PLS-SEM algorithm with all standard results and quality
+**Status: phase 3** — data import, PLS-SEM algorithm with all standard results and quality
 criteria, bootstrapping, consistent PLS-SEM (PLSc) and consistent bootstrapping, moderation
 (two-stage, product indicator, orthogonalizing; two- and three-way) and quadratic effects with
 simple slope plots, higher-order constructs (repeated indicators, extended repeated indicators,
-embedded and disjoint two-stage), Gaussian copulas, importance-performance map analysis (IPMA)
-and the minimum sample size (inverse square root method). Later procedures are listed in the
-*Calculate* menu with their phase.
+embedded and disjoint two-stage), Gaussian copulas, importance-performance map analysis (IPMA),
+the minimum sample size (inverse square root method), PLSpredict, the cross-validated predictive
+ability test (CVPAT, against benchmarks and a competing model) and model comparison with
+information criteria and Akaike weights. Later procedures are listed in the *Calculate* menu
+with their phase.
 
 ## Quick start
 
@@ -52,6 +54,7 @@ packages/engine/        calculation engine, pure TypeScript, no UI code
   src/copula/           Gaussian copula approach
   src/ipma/             importance-performance map analysis
   src/sampleSize/       minimum sample size (inverse square root method)
+  src/predict/          PLSpredict, CVPAT, model comparison
   src/bootstrap/        resampling, summaries, confidence intervals, report builder
   src/report/           report tables and navigation
   test/                 unit tests, reference tests, golden-file harness
@@ -80,6 +83,11 @@ npm run typecheck        # engine and web app
   `packages/engine/test/fixtures/reference_phase2.json`) cover PLSc, all moderation methods,
   quadratic terms, the four HOC approaches, Gaussian copulas, IPMA and bootstraps of staged and
   consistent models; table in `packages/engine/phase2-comparison.csv` (git-ignored).
+- **Phase-3 reference tests** (`tools/reference/phase3_reference.py`, fixture
+  `packages/engine/test/fixtures/reference_phase3.json`) cover the fold assignment, PLSpredict
+  (EA and DA, both repetition aggregations, casewise deletion), CVPAT against IA, LM and a
+  competing model, and model comparison; table in `packages/engine/phase3-comparison.csv`
+  (git-ignored).
 - **Golden tests** compare every number of SmartPLS 4 Excel exports placed in
   `golden/<case>/` with our report. Format and tolerances: [golden/README.md](golden/README.md).
 
@@ -88,6 +96,7 @@ To regenerate the reference fixture (needs Python 3 with NumPy and SciPy):
 ```bash
 python3 -I tools/reference/pls_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference.json
 python3 -I tools/reference/phase2_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase2.json
+python3 -I tools/reference/phase3_reference.py packages/engine/test/fixtures/retail_loyalty.csv packages/engine/test/fixtures/reference_phase3.json
 ```
 
 ## Numerical decisions

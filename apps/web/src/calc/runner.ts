@@ -1,19 +1,31 @@
 import {
   buildBootstrapReport,
   buildCopulaReport,
+  buildCvpatReport,
   buildIpmaReport,
+  buildModelComparisonReport,
   buildPlsReport,
+  buildPredictReport,
   buildSampleSizeReport,
+  compareModels,
   computeIpma,
   createBootstrapContext,
   createBootstrapJob,
+  cvRepetition,
+  CvpatAccumulator,
   originalParameters,
+  PredictAccumulator,
+  prepareCv,
   randomSeed,
   runPlsAlgorithm,
   type BootstrapAnalysis,
   type BootstrapRaw,
+  type CvContext,
+  type PlsAlgorithmSettings,
   type PlsRun,
+  type PredictSettings,
   type ProcedureId,
+  type RepPrediction,
 } from '@latentis/engine';
 import { findDataset, findModel, useApp } from '../state/store';
 import type { CalcSettings, ModelItem, ReportItem } from '../state/types';
@@ -21,7 +33,7 @@ import { uid } from '../util/id';
 import { parsedDataset } from '../data/datasets';
 import { toModelSpec, validate } from './modelSpec';
 import { CancelledError, runBootstrapPool } from './pool';
-import { isConsistent, PROCEDURE_LABEL, usesBootstrap } from './procedures';
+import { isConsistent, isCrossValidation, PROCEDURE_LABEL, usesBootstrap } from './procedures';
 
 function context(modelId: string) {
   const s = useApp.getState();
@@ -31,11 +43,43 @@ function context(modelId: string) {
   return { project: found.project, model: found.model, dataset: ds?.dataset ?? null };
 }
 
-function plsRun(model: ModelItem, settings: CalcSettings, data: ReturnType<typeof parsedDataset>, consistent = false): PlsRun {
+function plsSettings(settings: CalcSettings, consistent = false): PlsAlgorithmSettings {
   const pls = { ...settings.pls };
   if (settings.initialWeightsMode === 'all') delete pls.initialWeights;
   if (!consistent) delete pls.connectAll;
-  return runPlsAlgorithm({ data, model: toModelSpec(model), settings: pls, missing: settings.missing, consistent });
+  return pls;
+}
+
+function plsRun(model: ModelItem, settings: CalcSettings, data: ReturnType<typeof parsedDataset>, consistent = false): PlsRun {
+  return runPlsAlgorithm({ data, model: toModelSpec(model), settings: plsSettings(settings, consistent), missing: settings.missing, consistent });
+}
+
+function predictSettings(settings: CalcSettings): PredictSettings {
+  const { seedMode, ...ps } = settings.predict;
+  return seedMode === 'random' ? { ...ps, seed: randomSeed() } : ps;
+}
+
+/** A model of the same project that uses the same dataset (CVPAT competitor, model comparison). */
+function siblingModel(projectId: string, datasetId: string | null, id: string): ModelItem {
+  const found = findModel(useApp.getState().projects, id);
+  if (!found || found.project.id !== projectId) throw new Error('The model to compare with no longer exists.');
+  if (found.model.datasetId !== datasetId) throw new Error(`Model "${found.model.name}" uses a different dataset; compared models must be estimated on the same data.`);
+  return found.model;
+}
+
+type Progress = (done: number, total: number, phase: string) => void;
+
+/** Runs the cross-validation repetitions with progress updates and cancellation between repetitions. */
+async function crossValidate(ctx: CvContext, add: (reps: RepPrediction[]) => void, onProgress: Progress, signal: AbortSignal): Promise<void> {
+  const R = ctx.ps.repetitions;
+  onProgress(0, R, `Repetition 1 of ${R}`);
+  await yieldToUi();
+  for (let r = 0; r < R; r++) {
+    if (signal.aborted) throw new CancelledError();
+    add(cvRepetition(ctx, r));
+    onProgress(r + 1, R, r + 1 < R ? `Repetition ${r + 2} of ${R}` : 'Building report');
+    await yieldToUi();
+  }
 }
 
 const yieldToUi = () => new Promise((r) => setTimeout(r, 10));
@@ -99,6 +143,66 @@ export async function calculateSampleSize(modelId: string, settings: CalcSetting
   return rep;
 }
 
+/** PLSpredict: k-fold cross-validated predictions of the endogenous indicators (PLS-SEM, LM benchmark). */
+export async function calculatePredict(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const pls = plsSettings(settings);
+  const ctx = prepareCv({ data: parsedDataset(dataset), settings: pls, missing: settings.missing }, [{ spec: toModelSpec(model), label: model.name }], predictSettings(settings));
+  const acc = new PredictAccumulator(ctx);
+  await crossValidate(ctx, (reps) => acc.add(reps[0]), onProgress, signal);
+  const label = PROCEDURE_LABEL.predict;
+  const data = buildPredictReport(acc.result(), pls, settings.missing, `${model.name} — ${label}`, dataset.name);
+  const rep = makeReport(model, project.id, 'predict', `${model.name} (${label})`, dataset.name, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
+/** CVPAT: PLS-SEM losses vs the IA and LM benchmarks and, optionally, vs a competing model on the same folds. */
+export async function calculateCvpat(modelId: string, settings: CalcSettings, onProgress: Progress, signal: AbortSignal): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const pls = plsSettings(settings);
+  const models = [{ spec: toModelSpec(model), label: model.name }];
+  if (settings.cvpat.compareWith) {
+    const other = siblingModel(project.id, model.datasetId, settings.cvpat.compareWith);
+    models.push({ spec: toModelSpec(other), label: other.name });
+  }
+  const ctx = prepareCv({ data: parsedDataset(dataset), settings: pls, missing: settings.missing }, models, predictSettings(settings));
+  const acc = new CvpatAccumulator(ctx);
+  await crossValidate(ctx, (reps) => acc.add(reps), onProgress, signal);
+  const name = models[1] ? `CVPAT vs ${models[1].label}` : 'CVPAT';
+  const data = buildCvpatReport(acc.result(), pls, settings.missing, `${model.name} — ${name}`, dataset.name, settings.cvpat.alpha);
+  const rep = makeReport(model, project.id, 'cvpat', `${model.name} (${name})`, dataset.name, data);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
+/** Model comparison: BIC, AIC and GM of a target construct across models estimated on the same data, with Akaike weights. */
+export async function calculateModelComparison(modelId: string, settings: CalcSettings, onProgress: Progress): Promise<ReportItem> {
+  const { project, model, dataset } = context(modelId);
+  if (!dataset) throw new Error('No dataset');
+  const data = parsedDataset(dataset);
+  const others = settings.modelComparison.others.filter((id) => id !== model.id).map((id) => siblingModel(project.id, model.datasetId, id));
+  const list = [model, ...others];
+  const entries: { label: string; run: PlsRun }[] = [];
+  for (const [i, m] of list.entries()) {
+    onProgress(i, list.length, `Estimating ${m.name}`);
+    await yieldToUi();
+    try {
+      entries.push({ label: m.name, run: plsRun(m, settings, data) });
+    } catch (e) {
+      throw new Error(`Model "${m.name}": ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+  const target = settings.modelComparison.target;
+  const label = PROCEDURE_LABEL.modelComparison;
+  const data2 = buildModelComparisonReport(compareModels(entries, target), plsSettings(settings), settings.missing, `${label} — ${target}`, dataset.name);
+  const rep = makeReport(model, project.id, 'modelComparison', `${model.name} (${label}: ${target})`, dataset.name, data2);
+  useApp.getState().addReport(rep);
+  return rep;
+}
+
 /** Bootstrapping, consistent bootstrapping (PLSc in every subsample) and the bootstrapped Gaussian copula approach. */
 export async function calculateBootstrap(
   modelId: string,
@@ -148,12 +252,13 @@ export async function startCalculation(procedure: ProcedureId, modelId: string, 
   app.setModelSettings(modelId, settings);
   const controller = new AbortController();
   const boot = usesBootstrap(procedure);
+  const cv = isCrossValidation(procedure);
   app.openDialog({
     kind: 'progress',
     title: PROCEDURE_LABEL[procedure],
     done: 0,
-    total: boot ? settings.bootstrap.subsamples : 1,
-    phase: boot ? 'Preparing' : 'Estimating',
+    total: boot ? settings.bootstrap.subsamples : cv ? settings.predict.repetitions : procedure === 'modelComparison' ? 1 + settings.modelComparison.others.length : 1,
+    phase: boot ? 'Preparing' : cv ? 'Preparing data' : 'Estimating',
     onCancel: () => controller.abort(),
   });
   let lastUpdate = 0;
@@ -168,11 +273,17 @@ export async function startCalculation(procedure: ProcedureId, modelId: string, 
     const rep =
       procedure === 'bootstrap' || procedure === 'cbootstrap' || procedure === 'copula'
         ? await calculateBootstrap(modelId, settings, onProgress, controller.signal, procedure)
-        : procedure === 'ipma'
-          ? await calculateIpma(modelId, settings)
-          : procedure === 'sampleSize'
-            ? await calculateSampleSize(modelId, settings)
-            : await calculatePls(modelId, settings, isConsistent(procedure));
+        : procedure === 'predict'
+          ? await calculatePredict(modelId, settings, onProgress, controller.signal)
+          : procedure === 'cvpat'
+            ? await calculateCvpat(modelId, settings, onProgress, controller.signal)
+            : procedure === 'modelComparison'
+              ? await calculateModelComparison(modelId, settings, onProgress)
+              : procedure === 'ipma'
+                ? await calculateIpma(modelId, settings)
+                : procedure === 'sampleSize'
+                  ? await calculateSampleSize(modelId, settings)
+                  : await calculatePls(modelId, settings, isConsistent(procedure));
     useApp.getState().closeDialog();
     if (settings.openReport) useApp.getState().openTab('report', rep.id, rep.projectId);
     useApp.getState().showToast(`${rep.name} finished`);

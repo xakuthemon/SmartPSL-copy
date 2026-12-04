@@ -12,7 +12,7 @@ function HistogramChart({ h, decimals }: { h: Histogram; decimals: number }) {
   const ox = Math.min(W - pad.r, Math.max(pad.l, x(h.original)));
   return (
     <figure className="hist" style={{ margin: 0 }}>
-      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`Bootstrap distribution of ${h.label}`}>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label={`${h.barsLabel ?? 'Bootstrap distribution'} of ${h.label}`}>
         {h.counts.map((c, i) => {
           const bh = (c / maxC) * (H - pad.t - pad.b);
           return <rect key={i} className="hist-bar" x={pad.l + i * bw + 0.5} y={H - pad.b - bh} width={Math.max(0.5, bw - 1)} height={bh} />;
@@ -54,11 +54,11 @@ export function Histograms({ items, decimals }: { items: Histogram[]; decimals: 
         <span className="legend">
           <span>
             <span className="sw" style={{ background: 'var(--primary)' }} />
-            bootstrap distribution
+            {shown[0]?.barsLabel ?? 'bootstrap distribution'}
           </span>
           <span>
             <span className="sw" style={{ background: 'var(--accent)' }} />
-            original estimate
+            {shown[0]?.lineLabel ?? 'original estimate'}
           </span>
         </span>
       </div>
